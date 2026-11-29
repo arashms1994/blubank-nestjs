@@ -81,7 +81,8 @@ export class EnrollmentsController {
     },
   })
   @ApiOkResponse({ description: 'The OTP was verified.' })
-  @ApiBadRequestResponse({ description: 'The OTP is invalid or expired.' })
+  @ApiBadRequestResponse({ description: 'The OTP is invalid, expired, consumed, or locked.' })
+  @ApiTooManyRequestsResponse({ description: 'The IP verification limit was reached.' })
   verify(
     @Body(new ZodValidationPipe(otpVerificationSchema, INVALID_ENROLLMENT_INPUT_MESSAGE))
     body: OtpVerification,

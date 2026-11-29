@@ -6,6 +6,7 @@ import { AppException } from '../common/app-exception.js';
 import { RedisService } from '../common/redis/redis.service.js';
 
 const OTP_TTL_MS = 120_000;
+const OTP_VERIFICATION_LIMIT = 5;
 const CHALLENGE_WINDOW_MS = 3_600_000;
 const CHALLENGE_LIMIT = 5;
 
@@ -33,12 +34,29 @@ return 'created'
 
 const verifyChallengeScript = `
 local challengeKey = KEYS[1]
-if redis.call('GET', challengeKey) ~= ARGV[1] then
+local submittedOtp, limit = ARGV[1], tonumber(ARGV[2])
+local stored = redis.call('GET', challengeKey)
+if not stored then
   return 0
 end
 
-redis.call('SET', challengeKey, 'used', 'KEEPTTL')
-return 1
+local otp, failures = string.match(stored, '^(%d%d%d%d%d%d):(%d+)$')
+if not otp then
+  otp = string.match(stored, '^%d%d%d%d%d%d$')
+end
+failures = tonumber(failures) or 0
+if not otp or failures >= limit then
+  return 0
+end
+
+if otp == submittedOtp then
+  return redis.call('SET', challengeKey, 'used', 'XX', 'KEEPTTL') and 1 or 0
+end
+
+local nextFailures = failures + 1
+local nextState = nextFailures >= limit and 'locked' or (otp .. ':' .. nextFailures)
+redis.call('SET', challengeKey, nextState, 'XX', 'KEEPTTL')
+return 0
 `;
 
 @Injectable()
@@ -84,7 +102,13 @@ export class EnrollmentsService {
   async verify(phoneNumber: string, otp: string): Promise<void> {
     const result: unknown = await this.redisService
       .getClient()
-      .eval(verifyChallengeScript, 1, `enrollments:challenge:${phoneNumber}`, otp);
+      .eval(
+        verifyChallengeScript,
+        1,
+        `enrollments:challenge:${phoneNumber}`,
+        otp,
+        OTP_VERIFICATION_LIMIT,
+      );
 
     if (result === 0) {
       throw new AppException(

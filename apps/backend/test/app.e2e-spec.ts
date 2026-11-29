@@ -267,6 +267,7 @@ describe('HTTP conventions (e2e)', () => {
       1,
       'enrollments:challenge:09123456789',
       '123456',
+      5,
     );
   });
 

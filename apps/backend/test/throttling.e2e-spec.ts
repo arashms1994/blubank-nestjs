@@ -289,4 +289,83 @@ describe('Redis throttling (e2e)', () => {
     expect(await redis.zscore(quotaKey, 'oldest')).toBeNull();
     expect(await redis.zcard(quotaKey)).toBe(5);
   });
+
+  it('locks the OTP after five distributed failures without shortening the cooldown or clearing quota', async () => {
+    const phoneNumber = '09120000004';
+    const redis = appA.get<Redis>(REDIS_CLIENT);
+    const challengeKey = `enrollments:challenge:${phoneNumber}`;
+    const quotaKey = `enrollments:challenge-quota:${phoneNumber}`;
+    expect((await enrollment(appA, 'challenge', '198.51.100.51', { phoneNumber })).statusCode).toBe(
+      200,
+    );
+    const otp = await redis.get(challengeKey);
+    const expiry = await redis.pexpiretime(challengeKey);
+    const quotaExpiry = await redis.pexpiretime(quotaKey);
+    if (otp === null) {
+      throw new Error('Challenge was not stored in Redis');
+    }
+
+    const failures = await Promise.all(
+      Array.from({ length: 5 }, (_, index) =>
+        enrollment(index % 2 === 0 ? appA : appB, 'verify', `198.51.100.${52 + index}`, {
+          phoneNumber,
+          otp: otp === '111111' ? '222222' : '111111',
+        }),
+      ),
+    );
+    const correctButLocked = await enrollment(appB, 'verify', '198.51.100.57', {
+      phoneNumber,
+      otp,
+    });
+    expect(correctButLocked.statusCode).toBe(400);
+    for (const failure of failures) {
+      expect(failure.statusCode).toBe(400);
+      expect(failure.json<ApiErrorResponse>().error).toEqual(
+        correctButLocked.json<ApiErrorResponse>().error,
+      );
+    }
+
+    expect((await enrollment(appB, 'challenge', '198.51.100.57', { phoneNumber })).statusCode).toBe(
+      429,
+    );
+    expect(await redis.pexpiretime(challengeKey)).toBe(expiry);
+    expect(await redis.pexpiretime(quotaKey)).toBe(quotaExpiry);
+    expect(await redis.zcard(quotaKey)).toBe(1);
+
+    expect(await redis.pexpireat(challengeKey, 1)).toBe(1);
+    expect((await enrollment(appA, 'challenge', '198.51.100.58', { phoneNumber })).statusCode).toBe(
+      200,
+    );
+    expect(await redis.zcard(quotaKey)).toBe(2);
+    const freshOtp = await redis.get(challengeKey);
+    expect(freshOtp).toMatch(/^\d{6}$/);
+    expect(
+      (await enrollment(appB, 'verify', '198.51.100.58', { phoneNumber, otp: freshOtp ?? '' }))
+        .statusCode,
+    ).toBe(200);
+  });
+
+  it('accepts the correct OTP after four failures and still throttles five requests from one IP', async () => {
+    const phoneNumber = '09120000005';
+    const ip = '198.51.100.61';
+    const redis = appA.get<Redis>(REDIS_CLIENT);
+    const challengeKey = `enrollments:challenge:${phoneNumber}`;
+    expect((await enrollment(appA, 'challenge', ip, { phoneNumber })).statusCode).toBe(200);
+    const otp = await redis.get(challengeKey);
+    if (otp === null) {
+      throw new Error('Challenge was not stored in Redis');
+    }
+
+    for (let index = 0; index < 4; index++) {
+      const failed = await enrollment(appA, 'verify', ip, {
+        phoneNumber,
+        otp: otp === '111111' ? '222222' : '111111',
+      });
+      expect(failed.statusCode).toBe(400);
+    }
+    expect((await enrollment(appB, 'verify', ip, { phoneNumber, otp })).statusCode).toBe(200);
+    const ipLimited = await enrollment(appB, 'verify', ip, { phoneNumber, otp });
+    expect(ipLimited.statusCode).toBe(429);
+    expect(ipLimited.json<ApiErrorResponse>().error.code).toBe('RATE_LIMITED');
+  });
 });

@@ -1,12 +1,19 @@
-import { validateEnv } from './env.schema';
+import { validateEnv as parseEnv } from './env.schema';
+
+const databaseUrl = 'postgresql://user:password@localhost:5432/test';
+
+function validateEnv(overrides: Record<string, unknown>) {
+  return parseEnv({ DATABASE_URL: databaseUrl, ...overrides });
+}
 
 describe('validateEnv', () => {
-  it('parses defaults for an empty environment', () => {
+  it('parses defaults when only the database URL is set', () => {
     expect(validateEnv({})).toEqual({
       NODE_ENV: 'development',
       LOG_LEVEL: 'debug',
       HOST: '0.0.0.0',
       PORT: 4000,
+      DATABASE_URL: databaseUrl,
       REDIS_HOST: 'localhost',
       REDIS_PORT: 6379,
       REDIS_DB: 0,
@@ -16,6 +23,13 @@ describe('validateEnv', () => {
       TRUST_PROXY: false,
     });
   });
+
+  it.each([undefined, 'https://localhost/test', 'not a URL', 'postgres:db', 'postgresql://'])(
+    'rejects a missing or invalid database URL: %s',
+    (value) => {
+      expect(() => validateEnv({ DATABASE_URL: value })).toThrow(/DATABASE_URL/);
+    },
+  );
 
   it('coerces a valid port to a number', () => {
     expect(validateEnv({ PORT: '4100' }).PORT).toBe(4100);

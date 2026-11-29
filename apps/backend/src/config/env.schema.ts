@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+export const databaseUrlSchema = z
+  .url({ protocol: /^postgres(?:ql)?$/ })
+  .refine((value) => Boolean(URL.parse(value)?.hostname), 'Expected a PostgreSQL URL with a host');
+
 const trustedProxy = z.union([
   z.enum(['loopback', 'linklocal', 'uniquelocal']),
   z.ipv4(),
@@ -14,6 +18,7 @@ export const envSchema = z
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
     HOST: z.string().min(1).default('0.0.0.0'),
     PORT: z.coerce.number().int().min(1).max(65535).positive().default(4000),
+    DATABASE_URL: databaseUrlSchema,
     REDIS_HOST: z.string().min(1).default('localhost'),
     REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6379),
     REDIS_PASSWORD: z.string().optional(),

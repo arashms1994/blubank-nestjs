@@ -58,3 +58,19 @@ Only the project owner adds rules to this section. Don't invent new ones.
 - `apps/frontend/AGENTS.md` is managed by `next dev`. The Next.js docs are in `apps/frontend/node_modules/next/dist/docs/`.
 - The backend is ESM (`module: nodenext`), so relative imports use a `.js` suffix. Nest dependency injection relies on `emitDecoratorMetadata`, so an injected class must not be imported with `import type`. That is why the backend's tsconfig disables `verbatimModuleSyntax` and its ESLint config disables `consistent-type-imports`.
 - The backend's tests use Vitest: `*.spec.ts` for unit tests, and `test/*.e2e-spec.ts` run with `pnpm --filter backend test:e2e`.
+
+## Database (PostgreSQL + MikroORM)
+
+- Postgres runs in Docker via docker compose. Never point local code at a shared or production database.
+- MikroORM is the only way the app talks to Postgres. No raw pg client, no other ORM.
+- Schema changes go only through migrations: change the entity → `db:migration:create` → read the generated SQL → `db:migration:up`.
+- Never use schema:update or synchronize. Never edit a migration that has already run; write a new one.
+- Entities:
+  - One entity per file, `<name>.entity.ts`, inside its feature's `entities/` folder.
+  - Class names are singular PascalCase (Enrollment).
+  - Table names are plural snake_case, set explicitly: `@Entity({ tableName: 'enrollments' })`.
+  - Fields are camelCase in code; MikroORM maps them to snake_case columns.
+  - Add a field only when the feature that needs it is built. New columns on existing tables must be nullable or have a default.
+  - Register entities with `MikroOrmModule.forFeature` in their own module. Never use another feature's entities or repositories directly; go through its exported service.
+- Changes are saved only by `em.flush()`. Use one flush per use case, and `em.transactional()` when several changes must succeed or fail together.
+- Outside an HTTP request (crons, scripts), never use the global EntityManager. Use `em.fork()` or `@CreateRequestContext()`.

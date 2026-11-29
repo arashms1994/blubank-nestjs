@@ -7,6 +7,7 @@ import type Redis from 'ioredis';
 import { LoggerModule } from 'nestjs-pino';
 
 import { ApiResponseInterceptor } from './common/api-response.interceptor';
+import { DatabaseModule } from './common/database/database.module.js';
 import { HttpExceptionFilter } from './common/http-exception.filter';
 import { REDIS_CLIENT } from './common/redis/redis.constants.js';
 import { RedisModule } from './common/redis/redis.module.js';
@@ -36,6 +37,7 @@ import { HealthController } from './health.controller';
         useExisting: true,
       }),
     }),
+    DatabaseModule,
     RedisModule,
     ThrottlerModule.forRootAsync({
       imports: [RedisModule],

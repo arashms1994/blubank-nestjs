@@ -24,12 +24,14 @@ turbo.json               Task graph and cache settings
 - Node.js 26.13 LTS (the current line in `.nvmrc`); Node.js 24.19 or newer within 24.x is also supported
 - Corepack, included with Node.js
 - pnpm 12.16.1, selected by the root `packageManager` field
+- Docker with Compose for local PostgreSQL, and Redis available for the backend
 
-Enable Corepack if needed, then install dependencies and start all apps:
+Enable Corepack if needed, then install dependencies. Copy the root `.env.example` to `.env` and `apps/backend/.env.example` to `apps/backend/.env` if those files do not exist yet. Start PostgreSQL and the apps from the repository root:
 
 ```sh
 corepack enable
 pnpm install
+docker compose up -d postgres
 pnpm dev
 ```
 
@@ -65,7 +67,9 @@ From an app directory, the matching `dev`, `build`, `start`, `lint`, `typecheck`
 
 ### Backend HTTP configuration
 
-The backend exposes probe health at `/health`; application routes use `/api/v1/`. Set `CORS_ORIGINS` to a comma-separated list of browser origins. It may be empty in development and must contain at least one origin in production. `TRUST_PROXY` defaults to `false`; enable it only when the backend is behind a trusted proxy. Fastify then derives `request.ip` from forwarded headers. `BODY_LIMIT_BYTES` defaults to `1048576` (1 MB) and can be lowered per environment; startup rejects values above the 1 MB maximum.
+The backend exposes probe health at `/health`; application routes use `/api/v1/`. Set `DATABASE_URL` to the PostgreSQL connection URL. The example points to the Compose database on `127.0.0.1:5432`; update it if you change the `POSTGRES_*` values in the root `.env`. From `apps/backend`, run `npx mikro-orm debug` to verify the connection.
+
+Set `CORS_ORIGINS` to a comma-separated list of browser origins. It may be empty in development and must contain at least one origin in production. `TRUST_PROXY` defaults to `false`; enable it only when the backend is behind a trusted proxy. Fastify then derives `request.ip` from forwarded headers. `BODY_LIMIT_BYTES` defaults to `1048576` (1 MB) and can be lowered per environment; startup rejects values above the 1 MB maximum.
 
 For local development in PowerShell:
 
@@ -86,7 +90,7 @@ curl.exe --fail http://127.0.0.1:4000/health
 curl.exe -i http://127.0.0.1:4000/api/v1/unknown
 ```
 
-The health request returns `{"status":"ok"}` and the unknown API route returns 404. Stop the server with `Ctrl+C`. For production, set `NODE_ENV=production` and provide at least one `CORS_ORIGINS` value, then run `pnpm --filter backend build` followed by `pnpm --filter backend start`.
+The health request returns `200` with `data.status: "ok"` when PostgreSQL is reachable, or `503` if the database check fails. An unknown API route returns `404`. Stop the server with `Ctrl+C`. For production, set `NODE_ENV=production`, `DATABASE_URL`, and at least one `CORS_ORIGINS` value, then run `pnpm --filter backend build` followed by `pnpm --filter backend start`.
 
 ## Add an app or package
 

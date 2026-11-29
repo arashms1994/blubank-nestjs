@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 
+import { MikroORM, RequestContext } from '@mikro-orm/core';
 import {
   Body,
   Controller,
@@ -45,6 +46,11 @@ class E2eController {
     throw new AppException('TEST_FAILURE', HttpStatus.CONFLICT, 'خطای آزمایشی کنترل‌شده');
   }
 
+  @Get('database-context')
+  databaseContext() {
+    return { id: RequestContext.getEntityManager()?.id };
+  }
+
   @Get('plain-error')
   throwPlainError(): never {
     throw new Error('private internal detail');
@@ -53,12 +59,9 @@ class E2eController {
 
 describe('HTTP conventions (e2e)', () => {
   let app: NestFastifyApplication;
-  let redisEval: jest.Mock<Promise<unknown>, [string, number, ...(string | number)[]]>;
+  const redisEval = jest.fn<Promise<unknown>, [string, number, ...(string | number)[]]>();
 
-  beforeEach(async () => {
-    redisEval = jest
-      .fn<Promise<unknown>, [string, number, ...(string | number)[]]>()
-      .mockResolvedValue([1, 1_000, 0, 0]);
+  beforeAll(async () => {
     const redisClient = {
       status: 'ready',
       options: { keyPrefix: '' },
@@ -104,6 +107,10 @@ describe('HTTP conventions (e2e)', () => {
     app.enableCors({ origin: config.get('CORS_ORIGINS') });
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
+  }, 15_000);
+
+  beforeEach(() => {
+    redisEval.mockReset().mockResolvedValue([1, 1_000, 0, 0]);
   });
 
   it('/health (GET)', () => {
@@ -117,6 +124,26 @@ describe('HTTP conventions (e2e)', () => {
           meta: { requestId: response.headers['x-request-id'] },
         });
       });
+  });
+
+  it('returns 503 when the database connection check fails', async () => {
+    const check = jest
+      .spyOn(app.get(MikroORM), 'checkConnection')
+      .mockResolvedValueOnce({ ok: false, reason: 'private database detail' });
+    const response = await request(app.getHttpServer()).get('/health').expect(503);
+    expect(response.body).toMatchObject({ success: false, error: { code: 'INTERNAL_ERROR' } });
+    expect(JSON.stringify(response.body)).not.toContain('private database detail');
+    check.mockRestore();
+  });
+
+  it('creates a separate MikroORM context for each Fastify request', async () => {
+    const server = request(app.getHttpServer());
+    const [first, second] = await Promise.all([
+      server.get('/api/v1/test/database-context').expect(200),
+      server.get('/api/v1/test/database-context').expect(200),
+    ]);
+    const bodySchema = z.object({ data: z.object({ id: z.number() }) });
+    expect(bodySchema.parse(first.body).data.id).not.toBe(bodySchema.parse(second.body).data.id);
   });
 
   it('returns formatted Nest errors for an unknown versioned API route', async () => {
@@ -333,7 +360,7 @@ describe('HTTP conventions (e2e)', () => {
     expect(echoed.headers['x-request-id']).toBe('client-request_42.id');
   });
 
-  afterEach(async () => {
-    await app.close();
+  afterAll(async () => {
+    await app?.close();
   });
 });

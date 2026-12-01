@@ -20,6 +20,7 @@
   "dependencies": {
     "@fastify/static": "10.1.11",
     "@mikro-orm/core": "7.2.13",
+    "@mikro-orm/decorators": "7.2.13",
     "@mikro-orm/migrations": "7.2.13",
     "@mikro-orm/nestjs": "7.1.0",
     "@mikro-orm/postgresql": "7.2.13",

@@ -5,7 +5,7 @@ export function databaseOptions(clientUrl: string): Options {
   return {
     driver: PostgreSqlDriver,
     clientUrl,
-    discovery: { warnWhenNoEntities: false },
+    forceUtcTimezone: true,
     extensions: [Migrator],
     migrations: {
       path: './dist/common/database/migrations',

@@ -39,6 +39,7 @@ Only the project owner adds rules to this section. Don't invent new ones.
 - **Ask before writing an ADR.** Before starting a task, check whether it makes an architectural decision: a new framework, library or tool, a change in project structure, a new pattern, how the apps communicate, infrastructure, or replacing an earlier decision. If it does, stop and ask whether to write an ADR. Don't write one without a yes.
 - If the answer is yes, write only the ADR in that prompt, then stop for review. Don't implement the decision until the ADR is approved.
 - ADRs go at the end of `DECISIONS.md` and are written in Persian. Package names, code and file paths stay in English.
+- Keep ADRs short and easy to read in Persian.
 - Follow the existing format in `DECISIONS.md` exactly:
   - Heading `## ADR-NNN: <title>`, where `NNN` is the next number (three digits).
   - **وضعیت** and **تاریخ** (today, `YYYY-MM-DD`).
@@ -74,3 +75,11 @@ Only the project owner adds rules to this section. Don't invent new ones.
   - Register entities with `MikroOrmModule.forFeature` in their own module. Never use another feature's entities or repositories directly; go through its exported service.
 - Changes are saved only by `em.flush()`. Use one flush per use case, and `em.transactional()` when several changes must succeed or fail together.
 - Outside an HTTP request (crons, scripts), never use the global EntityManager. Use `em.fork()` or `@CreateRequestContext()`.
+- All primary keys must use PostgreSQL `bigint`.
+- Every entity extends `BaseEntity`: `id`, `createdAt`, `updatedAt`, `createdBy`, `updatedBy`.
+  - Never redefine these fields.
+  - Never set them by hand; PostgreSQL generates the ID and MikroORM fills the inherited audit fields via `onCreate` and `onUpdate`.
+- `createdBy` and `updatedBy` are nullable `bigint` columns with no foreign key. Leave both `null` until the auth module is added.
+- All dates are UTC, stored in `timestamptz`. Convert to Tehran time only for display or in queries that depend on local time.
+- `updatedAt` is nullable on creation and is set by `onUpdate` when the entity is first updated.
+- Every migration has a working `down()`. Never edit a migration that has already been applied; add a new one.

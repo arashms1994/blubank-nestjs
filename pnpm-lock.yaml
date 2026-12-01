@@ -236,6 +236,9 @@ importers:
       '@mikro-orm/core':
         specifier: 7.2.13
         version: 7.2.13
+      '@mikro-orm/decorators':
+        specifier: 7.2.13
+        version: 7.2.13(@mikro-orm/core@7.2.13)(reflect-metadata@0.2.2)
       '@mikro-orm/migrations':
         specifier: 7.2.13
         version: 7.2.13(@mikro-orm/core@7.2.13)
@@ -1442,6 +1445,16 @@ packages:
       dataloader: 2.2.3
     peerDependenciesMeta:
       dataloader:
+        optional: true
+
+  '@mikro-orm/decorators@7.2.13':
+    resolution: {integrity: sha512-zDpyHO7/S81fUqadom3h8If0LYaSKQkpOslIDZAzvr2e97N2CF1lg0+S+b5/iP86id6nRa1lIYraL/k5KWIkjQ==}
+    engines: {node: '>= 22.17.0'}
+    peerDependencies:
+      '@mikro-orm/core': 7.2.13
+      reflect-metadata: ^0.1.0 || ^0.2.0
+    peerDependenciesMeta:
+      reflect-metadata:
         optional: true
 
   '@mikro-orm/migrations@7.2.13':
@@ -6391,6 +6404,12 @@ snapshots:
       - dataloader
 
   '@mikro-orm/core@7.2.13': {}
+
+  '@mikro-orm/decorators@7.2.13(@mikro-orm/core@7.2.13)(reflect-metadata@0.2.2)':
+    dependencies:
+      '@mikro-orm/core': 7.2.13
+    optionalDependencies:
+      reflect-metadata: 0.2.2
 
   '@mikro-orm/migrations@7.2.13(@mikro-orm/core@7.2.13)':
     dependencies:

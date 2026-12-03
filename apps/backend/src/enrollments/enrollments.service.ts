@@ -1,9 +1,12 @@
 import { randomInt } from 'node:crypto';
 
+import { EntityManager } from '@mikro-orm/core';
+import { InjectEntityManager } from '@mikro-orm/nestjs';
 import { HttpStatus, Injectable } from '@nestjs/common';
 
 import { AppException } from '../common/app-exception.js';
 import { RedisService } from '../common/redis/redis.service.js';
+import { Enrollment } from './entities/enrollment.entity.js';
 
 const OTP_TTL_MS = 120_000;
 const OTP_VERIFICATION_LIMIT = 5;
@@ -61,7 +64,10 @@ return 0
 
 @Injectable()
 export class EnrollmentsService {
-  constructor(private readonly redisService: RedisService) {}
+  constructor(
+    private readonly redisService: RedisService,
+    @InjectEntityManager('default') private readonly em: EntityManager,
+  ) {}
 
   async createChallenge(phoneNumber: string): Promise<void> {
     const otp = String(randomInt(100_000, 1_000_000));
@@ -121,5 +127,8 @@ export class EnrollmentsService {
     if (result !== 1) {
       throw new TypeError('Unexpected Redis result while verifying an enrollment challenge');
     }
+
+    this.em.create(Enrollment, { phoneNumber });
+    await this.em.flush();
   }
 }

@@ -2,6 +2,8 @@ import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBody,
+  ApiConflictResponse,
+  ApiGoneResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -11,6 +13,10 @@ import { minutes, Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import {
+  type EnrollmentStateResponseDto,
+  enrollmentStateResponseSchema,
+} from './dto/enrollment-state-response.dto.js';
 import { EnrollmentsService } from './enrollments.service';
 
 const INVALID_ENROLLMENT_INPUT_MESSAGE = 'شماره همراه یا کد تأیید صحیح نمی‌باشد';
@@ -26,6 +32,49 @@ const otpVerificationSchema = otpRequestSchema.extend({
 type OtpRequest = z.infer<typeof otpRequestSchema>;
 type OtpVerification = z.infer<typeof otpVerificationSchema>;
 
+function toOpenApiSchema(schema: z.ZodType): Record<string, unknown> {
+  const generatedSchema = z.toJSONSchema(schema, { target: 'openapi-3.0' });
+  if (generatedSchema.$ref === undefined) {
+    return generatedSchema;
+  }
+
+  const definitionName = generatedSchema.$ref.split('/').at(-1);
+  const definitions = generatedSchema.definitions;
+  if (
+    definitionName === undefined ||
+    definitions === null ||
+    typeof definitions !== 'object' ||
+    Array.isArray(definitions)
+  ) {
+    throw new Error('Unable to resolve the Zod schema metadata for Swagger');
+  }
+
+  const definition = (definitions as Record<string, unknown>)[definitionName];
+  if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
+    throw new Error('Unable to resolve the Zod schema metadata for Swagger');
+  }
+
+  return definition as Record<string, unknown>;
+}
+
+const enrollmentStateApiResponseSchema = {
+  type: 'object',
+  required: ['success', 'data', 'meta'],
+  properties: {
+    success: { type: 'boolean', enum: [true] },
+    data: toOpenApiSchema(enrollmentStateResponseSchema),
+    meta: {
+      type: 'object',
+      required: ['path', 'timestamp', 'requestId'],
+      properties: {
+        path: { type: 'string' },
+        timestamp: { type: 'string', format: 'date-time' },
+        requestId: { type: 'string' },
+      },
+    },
+  },
+};
+
 @ApiTags('enrollments')
 @Controller('enrollments')
 export class EnrollmentsController {
@@ -35,19 +84,7 @@ export class EnrollmentsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Create an enrollment challenge' })
   @Throttle({ default: { limit: 5, ttl: minutes(1) } })
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        phoneNumber: {
-          type: 'string',
-          description: 'Iranian mobile number in 09xxxxxxxxx format.',
-          pattern: '^09\\d{9}$',
-        },
-      },
-      required: ['phoneNumber'],
-    },
-  })
+  @ApiBody({ schema: toOpenApiSchema(otpRequestSchema) })
   @ApiOkResponse({ description: 'The OTP was saved and expires after two minutes.' })
   @ApiBadRequestResponse({
     description: 'The phone number is not a valid Iranian mobile number.',
@@ -66,27 +103,19 @@ export class EnrollmentsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify an enrollment OTP' })
   @Throttle({ default: { limit: 5, ttl: minutes(2) } })
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        phoneNumber: {
-          type: 'string',
-          description: 'Iranian mobile number in 09xxxxxxxxx format.',
-          pattern: '^09\\d{9}$',
-        },
-        otp: { type: 'string', description: 'Six-digit OTP.', pattern: '^\\d{6}$' },
-      },
-      required: ['phoneNumber', 'otp'],
-    },
+  @ApiBody({ schema: toOpenApiSchema(otpVerificationSchema) })
+  @ApiOkResponse({
+    description: 'The enrollment state after OTP verification.',
+    schema: enrollmentStateApiResponseSchema,
   })
-  @ApiOkResponse({ description: 'The OTP was verified.' })
   @ApiBadRequestResponse({ description: 'The OTP is invalid, expired, consumed, or locked.' })
+  @ApiConflictResponse({ description: 'The enrollment changed or is locked.' })
+  @ApiGoneResponse({ description: 'The enrollment has expired.' })
   @ApiTooManyRequestsResponse({ description: 'The IP verification limit was reached.' })
   verify(
     @Body(new ZodValidationPipe(otpVerificationSchema, INVALID_ENROLLMENT_INPUT_MESSAGE))
     body: OtpVerification,
-  ): Promise<void> {
+  ): Promise<EnrollmentStateResponseDto> {
     return this.enrollmentsService.verify(body.phoneNumber, body.otp);
   }
 }

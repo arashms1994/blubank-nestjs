@@ -1,7 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 
-import { MikroORM, RequestContext } from '@mikro-orm/core';
+import { MikroORM, OptimisticLockError, RequestContext } from '@mikro-orm/core';
 import {
   Body,
   Controller,
@@ -27,6 +27,7 @@ import { getRequestId } from './../src/common/request-id';
 import { ZodValidationPipe } from './../src/common/zod-validation.pipe';
 import type { Env } from './../src/config/env.schema';
 import { getPinoOptions } from './../src/config/logging';
+import { enrollmentStateResponseSchema } from './../src/enrollments/dto/enrollment-state-response.dto.js';
 
 @Controller({ path: 'test', version: '1' })
 class E2eController {
@@ -44,6 +45,11 @@ class E2eController {
   @Get('app-error')
   throwAppException(): never {
     throw new AppException('TEST_FAILURE', HttpStatus.CONFLICT, 'خطای آزمایشی کنترل‌شده');
+  }
+
+  @Get('optimistic-lock-error')
+  throwOptimisticLockError(): never {
+    throw OptimisticLockError.lockFailed('Enrollment');
   }
 
   @Get('database-context')
@@ -235,7 +241,7 @@ describe('HTTP conventions (e2e)', () => {
     expect(response.body).toMatchObject({
       success: false,
       error: {
-        code: 'REQUEST_FAILED',
+        code: 'VALIDATION_FAILED',
         message: 'شماره همراه یا کد تأیید صحیح نمی‌باشد',
       },
     });
@@ -252,7 +258,7 @@ describe('HTTP conventions (e2e)', () => {
     expect(response.body).toMatchObject({
       success: false,
       error: {
-        code: 'REQUEST_FAILED',
+        code: 'VALIDATION_FAILED',
         message: 'شماره همراه یا کد تأیید صحیح نمی‌باشد',
       },
     });
@@ -271,7 +277,7 @@ describe('HTTP conventions (e2e)', () => {
     expect(response.body).toMatchObject({
       success: false,
       error: {
-        code: 'REQUEST_FAILED',
+        code: 'INVALID_OR_EXPIRED_OTP',
         message: 'کد وارد شده صحیح نیست یا منقضی شده است',
       },
     });
@@ -287,7 +293,12 @@ describe('HTTP conventions (e2e)', () => {
       .send({ phoneNumber: '09123456789', otp: '123456' })
       .expect(200);
 
-    expect(response.body).toMatchObject({ success: true, data: null });
+    const responseBody: unknown = response.body;
+    const responseEnvelope = z
+      .object({ success: z.literal(true), data: enrollmentStateResponseSchema })
+      .parse(responseBody);
+    expect(responseEnvelope.data.status).toBe('INITIAL');
+    expect(responseEnvelope.data.currentStep).toBe('NATIONAL_CODE');
     expect(redisEval).toHaveBeenNthCalledWith(
       2,
       expect.any(String),
@@ -319,7 +330,7 @@ describe('HTTP conventions (e2e)', () => {
       })
       .parse(responseBody);
 
-    expect(body.error.code).toBe('REQUEST_FAILED');
+    expect(body.error.code).toBe('VALIDATION_FAILED');
     expect(body.error.message).toBe('اطلاعات ارسال‌شده معتبر نیست');
     expect(JSON.stringify(body.error)).not.toContain('details');
     expect(JSON.stringify(body.error)).not.toContain('count');
@@ -333,8 +344,22 @@ describe('HTTP conventions (e2e)', () => {
 
     expect(response.body).toMatchObject({
       success: false,
-      error: { code: 'REQUEST_FAILED', message: 'خطای آزمایشی کنترل‌شده' },
+      error: { code: 'TEST_FAILURE', message: 'خطای آزمایشی کنترل‌شده' },
       meta: { requestId: response.headers['x-request-id'] },
+    });
+  });
+
+  it('maps optimistic lock errors to the enrollment conflict response', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/test/optimistic-lock-error')
+      .expect(409);
+
+    expect(response.body).toMatchObject({
+      success: false,
+      error: {
+        code: 'ENROLLMENT_CHANGED',
+        message: 'اطلاعات ثبت‌نام تغییر کرده است؛ دوباره بارگذاری کنید و تلاش کنید',
+      },
     });
   });
 

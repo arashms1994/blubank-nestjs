@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { parseEnv } from 'node:util';
@@ -29,9 +30,11 @@ describe('Enrollment audit fields (local PostgreSQL)', () => {
       const em = orm.em.fork();
       await em.begin();
       try {
-        const phoneNumber = '09121234567';
+        const phoneNumber = `09${String(randomInt(0, 1_000_000_000)).padStart(9, '0')}`;
         const enrollment = em.create(Enrollment, { phoneNumber });
-        const anotherEnrollment = em.create(Enrollment, { phoneNumber });
+        const anotherEnrollment = em.create(Enrollment, {
+          phoneNumber: `09${String(randomInt(0, 1_000_000_000)).padStart(9, '0')}`,
+        });
         await em.flush();
         em.clear();
 
@@ -44,7 +47,7 @@ describe('Enrollment audit fields (local PostgreSQL)', () => {
         const createdAt = before.createdAt.getTime();
 
         await setTimeout(10);
-        before.phoneNumber = '09121234568';
+        before.phoneNumber = `09${String(randomInt(0, 1_000_000_000)).padStart(9, '0')}`;
         await em.flush();
         em.clear();
 

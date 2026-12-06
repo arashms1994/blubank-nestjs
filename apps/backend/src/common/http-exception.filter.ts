@@ -1,3 +1,4 @@
+import { OptimisticLockError } from '@mikro-orm/core';
 import {
   type ArgumentsHost,
   Catch,
@@ -25,7 +26,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const metadata = createResponseMetadata(request);
     let response: ApiErrorResponse;
     let statusCode: number;
-    if (exception instanceof ThrottlerException) {
+    if (exception instanceof OptimisticLockError) {
+      statusCode = HttpStatus.CONFLICT;
+      response = createErrorResponse(
+        {
+          code: 'ENROLLMENT_CHANGED',
+          message: "خطایی رخ داده است، مجددا تلاش کنید!",
+        },
+        metadata,
+      );
+    } else if (exception instanceof ThrottlerException) {
       statusCode = HttpStatus.TOO_MANY_REQUESTS;
       response = createErrorResponse(
         {
@@ -38,8 +48,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       statusCode = exception.getStatus();
       response = createErrorResponse(
         {
-          code: 'REQUEST_FAILED',
+          code: exception.code,
           message: exception.message,
+          ...(exception.details === undefined ? {} : { details: exception.details }),
         },
         metadata,
       );

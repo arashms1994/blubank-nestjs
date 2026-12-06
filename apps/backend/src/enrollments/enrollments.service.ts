@@ -1,12 +1,14 @@
 import { randomInt } from 'node:crypto';
 
 import { EntityManager } from '@mikro-orm/core';
-import { InjectEntityManager } from '@mikro-orm/nestjs';
 import { HttpStatus, Injectable } from '@nestjs/common';
 
 import { AppException } from '../common/app-exception.js';
 import { RedisService } from '../common/redis/redis.service.js';
+import { type EnrollmentStateResponseDto,toEnrollmentState } from './dto/enrollment-state-response.dto.js';
+import { EnrollmentStateMachineService } from './enrollment-state-machine.service.js';
 import { Enrollment } from './entities/enrollment.entity.js';
+import { EnrollmentStatus } from './entities/enrollment.enums.js';
 
 const OTP_TTL_MS = 120_000;
 const OTP_VERIFICATION_LIMIT = 5;
@@ -66,7 +68,8 @@ return 0
 export class EnrollmentsService {
   constructor(
     private readonly redisService: RedisService,
-    @InjectEntityManager('default') private readonly em: EntityManager,
+    private readonly em: EntityManager,
+    private readonly enrollmentStateMachine: EnrollmentStateMachineService,
   ) {}
 
   async createChallenge(phoneNumber: string): Promise<void> {
@@ -105,7 +108,7 @@ export class EnrollmentsService {
     }
   }
 
-  async verify(phoneNumber: string, otp: string): Promise<void> {
+  async verify(phoneNumber: string, otp: string): Promise<EnrollmentStateResponseDto> {
     const result: unknown = await this.redisService
       .getClient()
       .eval(
@@ -128,7 +131,22 @@ export class EnrollmentsService {
       throw new TypeError('Unexpected Redis result while verifying an enrollment challenge');
     }
 
-    this.em.create(Enrollment, { phoneNumber });
+    const now = new Date();
+    const existing = await this.em.findOne(Enrollment, {
+      phoneNumber,
+      status: { $ne: EnrollmentStatus.EXPIRED },
+    });
+
+    if (existing !== null && !this.enrollmentStateMachine.expireIfDue(existing, now)) {
+      return toEnrollmentState(existing);
+    }
+
+    if (existing !== null) {
+      await this.em.flush();
+    }
+
+    const enrollment = this.em.create(Enrollment, { phoneNumber });
     await this.em.flush();
+    return toEnrollmentState(enrollment);
   }
 }

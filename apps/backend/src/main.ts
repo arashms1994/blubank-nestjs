@@ -60,7 +60,11 @@ async function bootstrap() {
   app.enableCors({ origin: config.get('CORS_ORIGINS') });
 
   if (config.get('NODE_ENV') === 'development') {
-    const swaggerConfig = new DocumentBuilder().setTitle('Blue Bank API').setVersion('1.0').build();
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Blue Bank API')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
     const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig, {
       deepScanRoutes: true,
       operationIdFactory: (controllerKey, methodKey) => `${controllerKey}_${methodKey}`,

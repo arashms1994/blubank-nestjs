@@ -31,7 +31,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       response = createErrorResponse(
         {
           code: 'ENROLLMENT_CHANGED',
-          message: "خطایی رخ داده است، مجددا تلاش کنید!",
+          message: 'اطلاعات ثبت‌نام تغییر کرده است؛ دوباره بارگذاری کنید و تلاش کنید',
         },
         metadata,
       );

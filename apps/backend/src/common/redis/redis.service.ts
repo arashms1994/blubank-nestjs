@@ -40,6 +40,15 @@ export class RedisService {
     await this.client.set(key, value, 'EX', ttlSeconds);
   }
 
+  async setStringUntil(key: string, value: string, expiresAt: Date): Promise<void> {
+    const expiresAtMs = expiresAt.getTime();
+    if (!Number.isSafeInteger(expiresAtMs) || expiresAtMs <= Date.now()) {
+      throw new RangeError('Redis string expiration must be a future timestamp in milliseconds');
+    }
+
+    await this.client.set(key, value, 'PXAT', expiresAtMs);
+  }
+
   async getString(key: string): Promise<string | null> {
     return this.client.get(key);
   }

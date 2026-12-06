@@ -5,8 +5,10 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 
 import { AppException } from '../common/app-exception.js';
 import { RedisService } from '../common/redis/redis.service.js';
-import { type EnrollmentStateResponseDto,toEnrollmentState } from './dto/enrollment-state-response.dto.js';
+import { toEnrollmentState } from './dto/enrollment-state-response.dto.js';
+import type { EnrollmentVerificationResponseDto } from './dto/enrollment-verification-response.dto.js';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service.js';
+import { EnrollmentTokenService } from './enrollment-token.service.js';
 import { Enrollment } from './entities/enrollment.entity.js';
 import { EnrollmentStatus } from './entities/enrollment.enums.js';
 
@@ -70,6 +72,7 @@ export class EnrollmentsService {
     private readonly redisService: RedisService,
     private readonly em: EntityManager,
     private readonly enrollmentStateMachine: EnrollmentStateMachineService,
+    private readonly enrollmentTokenService: EnrollmentTokenService,
   ) {}
 
   async createChallenge(phoneNumber: string): Promise<void> {
@@ -108,7 +111,7 @@ export class EnrollmentsService {
     }
   }
 
-  async verify(phoneNumber: string, otp: string): Promise<EnrollmentStateResponseDto> {
+  async verify(phoneNumber: string, otp: string): Promise<EnrollmentVerificationResponseDto> {
     const result: unknown = await this.redisService
       .getClient()
       .eval(
@@ -138,7 +141,7 @@ export class EnrollmentsService {
     });
 
     if (existing !== null && !this.enrollmentStateMachine.expireIfDue(existing, now)) {
-      return toEnrollmentState(existing);
+      return this.createVerificationResponse(existing);
     }
 
     if (existing !== null) {
@@ -147,6 +150,28 @@ export class EnrollmentsService {
 
     const enrollment = this.em.create(Enrollment, { phoneNumber });
     await this.em.flush();
-    return toEnrollmentState(enrollment);
+    return this.createVerificationResponse(enrollment);
+  }
+
+  async revokeToken(tokenHash: string): Promise<void> {
+    await this.enrollmentTokenService.revokeByHash(tokenHash);
+  }
+
+  private async createVerificationResponse(
+    enrollment: Enrollment,
+  ): Promise<EnrollmentVerificationResponseDto> {
+    const now = new Date();
+    if (this.enrollmentStateMachine.expireIfDue(enrollment, now)) {
+      await this.em.flush();
+      const replacement = this.em.create(Enrollment, { phoneNumber: enrollment.phoneNumber });
+      await this.em.flush();
+      return this.createVerificationResponse(replacement);
+    }
+
+    const token = await this.enrollmentTokenService.issue(enrollment, now);
+    return {
+      ...token,
+      enrollment: toEnrollmentState(enrollment),
+    };
   }
 }

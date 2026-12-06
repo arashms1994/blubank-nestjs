@@ -27,7 +27,7 @@ import { getRequestId } from './../src/common/request-id';
 import { ZodValidationPipe } from './../src/common/zod-validation.pipe';
 import type { Env } from './../src/config/env.schema';
 import { getPinoOptions } from './../src/config/logging';
-import { enrollmentStateResponseSchema } from './../src/enrollments/dto/enrollment-state-response.dto.js';
+import { enrollmentVerificationResponseSchema } from './../src/enrollments/dto/enrollment-verification-response.dto.js';
 
 @Controller({ path: 'test', version: '1' })
 class E2eController {
@@ -72,6 +72,9 @@ describe('HTTP conventions (e2e)', () => {
       status: 'ready',
       options: { keyPrefix: '' },
       eval: redisEval,
+      set: jest.fn(() => Promise.resolve('OK')),
+      get: jest.fn(() => Promise.resolve(null)),
+      unlink: jest.fn(() => Promise.resolve(0)),
       quit: jest.fn(() => Promise.resolve('OK')),
       disconnect: jest.fn(),
     } as unknown as Redis;
@@ -295,10 +298,11 @@ describe('HTTP conventions (e2e)', () => {
 
     const responseBody: unknown = response.body;
     const responseEnvelope = z
-      .object({ success: z.literal(true), data: enrollmentStateResponseSchema })
+      .object({ success: z.literal(true), data: enrollmentVerificationResponseSchema })
       .parse(responseBody);
-    expect(responseEnvelope.data.status).toBe('INITIAL');
-    expect(responseEnvelope.data.currentStep).toBe('NATIONAL_CODE');
+    expect(responseEnvelope.data.accessToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(responseEnvelope.data.enrollment.status).toBe('INITIAL');
+    expect(responseEnvelope.data.enrollment.currentStep).toBe('NATIONAL_CODE');
     expect(redisEval).toHaveBeenNthCalledWith(
       2,
       expect.any(String),

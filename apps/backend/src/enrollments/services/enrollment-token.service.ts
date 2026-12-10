@@ -1,15 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { HttpStatus, Injectable } from '@nestjs/common';
-import type { ThrottlerGetTrackerFunction } from '@nestjs/throttler';
-import type { FastifyRequest } from 'fastify';
 
-import { AppException } from '../common/app-exception.js';
-import { RedisService } from '../common/redis/redis.service.js';
-import { Enrollment } from './entities/enrollment.entity.js';
-import { EnrollmentStatus, EXPIRABLE_STATUSES } from './entities/enrollment.enums.js';
+import { AppException } from '../../common/app-exception.js';
+import { RedisService } from '../../common/redis/redis.service.js';
+import { Enrollment } from '../entities/enrollment.entity.js';
+import { EnrollmentStatus, EXPIRABLE_STATUSES } from '../entities/enrollment.enums.js';
 
-export const ENROLLMENT_TOKEN_TTL_MS = 30 * 60 * 1_000;
+export const ENROLLMENT_TOKEN_TTL_MS = 24 * 60 * 60 * 1_000;
 export const ENROLLMENT_TOKEN_KEY_PREFIX = 'enrollment:token:';
 
 export interface IssuedEnrollmentToken {
@@ -31,17 +29,6 @@ export function extractEnrollmentBearerToken(
   const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization);
   return match?.[1] ?? null;
 }
-
-export const getEnrollmentTokenTracker: ThrottlerGetTrackerFunction = (_request, context) => {
-  const request = context.switchToHttp().getRequest<FastifyRequest>();
-  const token = extractEnrollmentBearerToken(request.headers.authorization);
-  if (token === null) {
-    const ip = request.ip;
-    return typeof ip === 'string' ? ip : 'unknown';
-  }
-
-  return `enrollment-token:${hashEnrollmentToken(token)}`;
-};
 
 @Injectable()
 export class EnrollmentTokenService {

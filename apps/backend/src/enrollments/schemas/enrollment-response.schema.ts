@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 import { Enrollment } from '../entities/enrollment.entity.js';
-import { enrollmentStateResponseSchema } from './enrollment-state-response.dto.js';
+import { enrollmentStateResponseSchema } from './enrollment-state-response.schema.js';
 
-export const enrollmentMeResponseSchema = enrollmentStateResponseSchema
+export const enrollmentResponseSchema = enrollmentStateResponseSchema
   .extend({
     nationalCode: z.string().nullable(),
     firstName: z.string().nullable(),
@@ -16,9 +16,9 @@ export const enrollmentMeResponseSchema = enrollmentStateResponseSchema
   })
   .meta({ id: 'EnrollmentDetails' });
 
-export type EnrollmentMeResponseDto = z.infer<typeof enrollmentMeResponseSchema>;
+export type EnrollmentResponseDto = z.infer<typeof enrollmentResponseSchema>;
 
-export function toEnrollmentMe(enrollment: Enrollment): EnrollmentMeResponseDto {
+export function toEnrollmentResponse(enrollment: Enrollment): EnrollmentResponseDto {
   return {
     publicId: enrollment.publicId,
     status: enrollment.status,

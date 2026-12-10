@@ -27,7 +27,7 @@ import { getRequestId } from './../src/common/request-id';
 import { ZodValidationPipe } from './../src/common/zod-validation.pipe';
 import type { Env } from './../src/config/env.schema';
 import { getPinoOptions } from './../src/config/logging';
-import { enrollmentVerificationResponseSchema } from './../src/enrollments/dto/enrollment-verification-response.dto.js';
+import { enrollmentVerificationResponseSchema } from './../src/enrollments/schemas/enrollment-verification-response.schema.js';
 
 @Controller({ path: 'test', version: '1' })
 class E2eController {

@@ -2,19 +2,20 @@ import { EntityManager } from '@mikro-orm/core';
 import { CanActivate, ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
-import { AppException } from '../common/app-exception.js';
-import { EnrollmentStateMachineService } from './enrollment-state-machine.service.js';
+import { AppException } from '../../common/app-exception.js';
+import { parseInput } from '../../common/zod-validation.pipe.js';
+import { Enrollment } from '../entities/enrollment.entity.js';
+import { EnrollmentStatus } from '../entities/enrollment.enums.js';
+import { enrollmentPublicIdParamsSchema } from '../schemas/enrollment-public-id-params.schema.js';
+import { EnrollmentStateMachineService } from '../services/enrollment-state-machine.service.js';
 import {
   EnrollmentTokenService,
   extractEnrollmentBearerToken,
   hashEnrollmentToken,
-} from './enrollment-token.service.js';
-import { Enrollment } from './entities/enrollment.entity.js';
-import { EnrollmentStatus } from './entities/enrollment.enums.js';
+} from '../services/enrollment-token.service.js';
 
 interface EnrollmentRequest extends FastifyRequest {
   enrollment?: Enrollment;
-  enrollmentTokenHash?: string;
 }
 
 @Injectable()
@@ -27,6 +28,12 @@ export class EnrollmentTokenGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<EnrollmentRequest>();
+    const rawParams = request.params as Record<string, unknown>;
+    if (rawParams.publicId === 'me') {
+      throw this.enrollmentNotFoundException();
+    }
+    const { publicId } = await parseInput(enrollmentPublicIdParamsSchema, request.params);
+
     const token = extractEnrollmentBearerToken(request.headers.authorization);
     if (token === null) {
       throw this.invalidTokenException();
@@ -42,6 +49,10 @@ export class EnrollmentTokenGuard implements CanActivate {
     if (enrollment === null) {
       await this.enrollmentTokenService.revokeByHash(tokenHash);
       throw this.invalidTokenException();
+    }
+
+    if (enrollment.publicId !== publicId) {
+      throw this.enrollmentNotFoundException();
     }
 
     if (enrollment.status === EnrollmentStatus.EXPIRED) {
@@ -60,8 +71,15 @@ export class EnrollmentTokenGuard implements CanActivate {
     }
 
     request.enrollment = enrollment;
-    request.enrollmentTokenHash = tokenHash;
     return true;
+  }
+
+  private enrollmentNotFoundException(): AppException {
+    return new AppException(
+      'ENROLLMENT_NOT_FOUND',
+      HttpStatus.NOT_FOUND,
+      'ثبت‌نام موردنظر پیدا نشد',
+    );
   }
 
   private invalidTokenException(): AppException {

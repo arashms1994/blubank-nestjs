@@ -4,7 +4,12 @@ export function getPinoOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>) {
   return {
     level: env.LOG_LEVEL,
     redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie'],
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.body.password',
+        'body.password',
+      ],
       censor: '[REDACTED]',
     },
     ...(env.NODE_ENV === 'development'

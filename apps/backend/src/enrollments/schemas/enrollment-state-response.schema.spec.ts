@@ -1,6 +1,6 @@
 import { Enrollment } from '../entities/enrollment.entity.js';
 import { EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums.js';
-import { toEnrollmentState } from './enrollment-state-response.dto.js';
+import { toEnrollmentState } from './enrollment-state-response.schema.js';
 
 describe('toEnrollmentState', () => {
   it('returns only public state fields', () => {

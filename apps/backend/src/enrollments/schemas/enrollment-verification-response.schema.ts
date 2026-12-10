@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { enrollmentStateResponseSchema } from './enrollment-state-response.dto.js';
+import { enrollmentStateResponseSchema } from './enrollment-state-response.schema.js';
 
 export const enrollmentVerificationResponseSchema = z
   .object({

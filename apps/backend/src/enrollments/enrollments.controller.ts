@@ -1,11 +1,13 @@
 import {
+  applyDecorators,
   Body,
   Controller,
-  Delete,
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -14,8 +16,10 @@ import {
   ApiBody,
   ApiConflictResponse,
   ApiGoneResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
@@ -23,18 +27,32 @@ import {
 import { minutes, Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 
-import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { CurrentEnrollment, CurrentEnrollmentTokenHash } from './current-enrollment.decorator.js';
-import {
-  type EnrollmentMeResponseDto,
-  enrollmentMeResponseSchema,
-  toEnrollmentMe,
-} from './dto/enrollment-me-response.dto.js';
-import { enrollmentVerificationResponseSchema } from './dto/enrollment-verification-response.dto.js';
-import { EnrollmentTokenGuard } from './enrollment-token.guard.js';
-import { getEnrollmentTokenTracker } from './enrollment-token.service.js';
-import { EnrollmentsService } from './enrollments.service';
+import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { Enrollment } from './entities/enrollment.entity.js';
+import { CurrentEnrollment } from './guards/current-enrollment.decorator.js';
+import { EnrollmentTokenGuard } from './guards/enrollment-token.guard.js';
+import { birthDateSchema } from './schemas/birth-date.schema.js';
+import {
+  type EnrollmentPublicIdParamsDto,
+  enrollmentPublicIdParamsSchema,
+} from './schemas/enrollment-public-id-params.schema.js';
+import {
+  type EnrollmentResponseDto,
+  enrollmentResponseSchema,
+  toEnrollmentResponse,
+} from './schemas/enrollment-response.schema.js';
+import {
+  type EnrollmentStateResponseDto,
+  enrollmentStateResponseSchema,
+} from './schemas/enrollment-state-response.schema.js';
+import { enrollmentVerificationResponseSchema } from './schemas/enrollment-verification-response.schema.js';
+import { fullNameSchema } from './schemas/full-name.schema.js';
+import { nationalCodeSchema } from './schemas/national-code.schema.js';
+import { occupationSchema } from './schemas/occupation.schema.js';
+import { passwordSchema } from './schemas/password.schema.js';
+import { referralCodeSchema } from './schemas/referral-code.schema.js';
+import { usernameSchema } from './schemas/username.schema.js';
+import { EnrollmentsService } from './services/enrollments.service.js';
 
 const INVALID_ENROLLMENT_INPUT_MESSAGE = 'شماره همراه یا کد تأیید صحیح نمی‌باشد';
 
@@ -50,7 +68,10 @@ type OtpRequest = z.infer<typeof otpRequestSchema>;
 type OtpVerification = z.infer<typeof otpVerificationSchema>;
 
 function toOpenApiSchema(schema: z.ZodType): Record<string, unknown> {
-  const generatedSchema = z.toJSONSchema(schema, { target: 'openapi-3.0' });
+  const generatedSchema = z.toJSONSchema(schema, {
+    target: 'openapi-3.0',
+    unrepresentable: 'any',
+  });
   const definitionsValue = generatedSchema.definitions;
   const definitions =
     definitionsValue !== null &&
@@ -117,10 +138,42 @@ function apiResponseSchema(schema: z.ZodType): Record<string, unknown> {
 }
 
 function enrollmentTokenThrottle() {
-  return {
-    default: { limit: 60, ttl: minutes(1) },
-    short: { limit: 60, ttl: minutes(1), getTracker: getEnrollmentTokenTracker },
-  };
+  return { default: { limit: 60, ttl: minutes(1) } };
+}
+
+function enrollmentPublicIdApiParam() {
+  const schema = toOpenApiSchema(enrollmentPublicIdParamsSchema);
+  const properties = schema.properties;
+  if (properties === null || typeof properties !== 'object' || Array.isArray(properties)) {
+    throw new Error('Unable to resolve the public ID parameter schema for Swagger');
+  }
+  const publicId = (properties as Record<string, unknown>).publicId;
+  if (publicId === null || typeof publicId !== 'object' || Array.isArray(publicId)) {
+    throw new Error('Unable to resolve the public ID parameter schema for Swagger');
+  }
+  return { name: 'publicId', required: true, schema: publicId as Record<string, unknown> };
+}
+
+function enrollmentStepRoute(schema: z.ZodType, summary: string) {
+  return applyDecorators(
+    UseGuards(EnrollmentTokenGuard),
+    ApiBearerAuth(),
+    ApiOperation({ summary }),
+    ApiParam(enrollmentPublicIdApiParam()),
+    ApiBody({ schema: toOpenApiSchema(schema) }),
+    Throttle(enrollmentTokenThrottle()),
+    ApiOkResponse({ schema: apiResponseSchema(enrollmentStateResponseSchema) }),
+    ApiBadRequestResponse({ description: 'The request or public ID is invalid.' }),
+    ApiConflictResponse({
+      description: 'The step is not allowed, the enrollment changed, or a value is taken.',
+    }),
+    ApiNotFoundResponse({
+      description: 'The enrollment does not exist or belongs to another token.',
+    }),
+    ApiUnauthorizedResponse({ description: 'The enrollment token is missing or invalid.' }),
+    ApiGoneResponse({ description: 'The enrollment has expired.' }),
+    ApiTooManyRequestsResponse({ description: 'The IP limit was reached.' }),
+  );
 }
 
 @ApiTags('enrollments')
@@ -134,9 +187,7 @@ export class EnrollmentsController {
   @Throttle({ default: { limit: 5, ttl: minutes(1) } })
   @ApiBody({ schema: toOpenApiSchema(otpRequestSchema) })
   @ApiOkResponse({ description: 'The OTP was saved and expires after two minutes.' })
-  @ApiBadRequestResponse({
-    description: 'The phone number is not a valid Iranian mobile number.',
-  })
+  @ApiBadRequestResponse({ description: 'The phone number is not a valid Iranian mobile number.' })
   @ApiTooManyRequestsResponse({
     description: 'The IP limit, two-minute cooldown, or hourly phone limit was reached.',
   })
@@ -167,31 +218,106 @@ export class EnrollmentsController {
     return this.enrollmentsService.verify(body.phoneNumber, body.otp);
   }
 
-  @Get('me')
+  @Get(':publicId')
   @UseGuards(EnrollmentTokenGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get the current enrollment' })
+  @ApiOperation({ summary: 'Get an enrollment by public ID' })
+  @ApiParam(enrollmentPublicIdApiParam())
   @Throttle(enrollmentTokenThrottle())
   @ApiOkResponse({
-    description: 'The current enrollment state and applicant data.',
-    schema: apiResponseSchema(enrollmentMeResponseSchema),
+    description: 'The enrollment state and applicant data.',
+    schema: apiResponseSchema(enrollmentResponseSchema),
+  })
+  @ApiBadRequestResponse({ description: 'The public ID is not a valid UUID.' })
+  @ApiConflictResponse({ description: 'The enrollment changed.' })
+  @ApiNotFoundResponse({
+    description: 'The enrollment does not exist or belongs to another token.',
   })
   @ApiUnauthorizedResponse({ description: 'The enrollment token is missing or invalid.' })
   @ApiGoneResponse({ description: 'The enrollment has expired.' })
-  @ApiTooManyRequestsResponse({ description: 'The IP or enrollment token limit was reached.' })
-  getMe(@CurrentEnrollment() enrollment: Enrollment): EnrollmentMeResponseDto {
-    return toEnrollmentMe(enrollment);
+  @ApiTooManyRequestsResponse({ description: 'The IP limit was reached.' })
+  getEnrollment(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @CurrentEnrollment() enrollment: Enrollment,
+  ): EnrollmentResponseDto {
+    return toEnrollmentResponse(enrollment);
   }
 
-  @Delete('me/token')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(EnrollmentTokenGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Revoke the current enrollment token' })
-  @Throttle(enrollmentTokenThrottle())
-  @ApiOkResponse({ description: 'The current enrollment token was revoked.' })
-  @ApiUnauthorizedResponse({ description: 'The enrollment token is missing or invalid.' })
-  async revokeToken(@CurrentEnrollmentTokenHash() tokenHash: string): Promise<void> {
-    await this.enrollmentsService.revokeToken(tokenHash);
+  @Put(':publicId/national-code')
+  @enrollmentStepRoute(nationalCodeSchema, 'Set the enrollment national code')
+  setNationalCode(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @Body(new ZodValidationPipe(nationalCodeSchema)) body: z.infer<typeof nationalCodeSchema>,
+    @CurrentEnrollment() enrollment: Enrollment,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.enrollmentsService.setNationalCode(enrollment, body);
+  }
+
+  @Put(':publicId/full-name')
+  @enrollmentStepRoute(fullNameSchema, 'Set the enrollment full name')
+  setFullName(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @Body(new ZodValidationPipe(fullNameSchema)) body: z.infer<typeof fullNameSchema>,
+    @CurrentEnrollment() enrollment: Enrollment,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.enrollmentsService.setFullName(enrollment, body);
+  }
+
+  @Put(':publicId/birth-date')
+  @enrollmentStepRoute(birthDateSchema, 'Set the enrollment birth date')
+  setBirthDate(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @Body(new ZodValidationPipe(birthDateSchema)) body: z.infer<typeof birthDateSchema>,
+    @CurrentEnrollment() enrollment: Enrollment,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.enrollmentsService.setBirthDate(enrollment, body);
+  }
+
+  @Put(':publicId/referral-code')
+  @enrollmentStepRoute(referralCodeSchema, 'Set or skip the enrollment referral code')
+  setReferralCode(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @Body(new ZodValidationPipe(referralCodeSchema)) body: z.infer<typeof referralCodeSchema>,
+    @CurrentEnrollment() enrollment: Enrollment,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.enrollmentsService.setReferralCode(enrollment, body);
+  }
+
+  @Put(':publicId/username')
+  @enrollmentStepRoute(usernameSchema, 'Set the enrollment username')
+  setUsername(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @Body(new ZodValidationPipe(usernameSchema)) body: z.infer<typeof usernameSchema>,
+    @CurrentEnrollment() enrollment: Enrollment,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.enrollmentsService.setUsername(enrollment, body);
+  }
+
+  @Put(':publicId/password')
+  @enrollmentStepRoute(passwordSchema, 'Set the enrollment password')
+  setPassword(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @Body(new ZodValidationPipe(passwordSchema)) body: z.infer<typeof passwordSchema>,
+    @CurrentEnrollment() enrollment: Enrollment,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.enrollmentsService.setPassword(enrollment, body);
+  }
+
+  @Put(':publicId/occupation')
+  @enrollmentStepRoute(occupationSchema, 'Set the enrollment occupation')
+  setOccupation(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @Body(new ZodValidationPipe(occupationSchema)) body: z.infer<typeof occupationSchema>,
+    @CurrentEnrollment() enrollment: Enrollment,
+  ): Promise<EnrollmentStateResponseDto> {
+    return this.enrollmentsService.setOccupation(enrollment, body);
   }
 }

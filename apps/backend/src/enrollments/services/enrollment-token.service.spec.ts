@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import { RedisService } from '../common/redis/redis.service.js';
+import { RedisService } from '../../common/redis/redis.service.js';
+import { Enrollment } from '../entities/enrollment.entity.js';
+import { EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums.js';
 import { ENROLLMENT_TOKEN_TTL_MS, EnrollmentTokenService } from './enrollment-token.service.js';
-import { Enrollment } from './entities/enrollment.entity.js';
-import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums.js';
 
 describe('EnrollmentTokenService', () => {
   const setStringUntil = jest.fn<Promise<void>, [string, string, Date]>();
@@ -40,7 +40,7 @@ describe('EnrollmentTokenService', () => {
     expect(setStringUntil.mock.calls[0]?.[1]).not.toContain(issued.accessToken);
   });
 
-  it('uses a thirty-minute expiry for statuses that do not expire while filling', async () => {
+  it('uses a twenty-four-hour expiry for statuses that do not expire while filling', async () => {
     const now = new Date('2026-12-06T10:00:00.000Z');
     const pastExpiry = new Date(now.getTime() - 1);
     const issued = await service.issue(

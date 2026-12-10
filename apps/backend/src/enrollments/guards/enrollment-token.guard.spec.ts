@@ -1,14 +1,16 @@
 import { EntityManager } from '@mikro-orm/core';
 import { type ExecutionContext, HttpStatus } from '@nestjs/common';
 
-import { AppException } from '../common/app-exception.js';
-import { EnrollmentStateMachineService } from './enrollment-state-machine.service.js';
+import { AppException } from '../../common/app-exception.js';
+import { Enrollment } from '../entities/enrollment.entity.js';
+import { EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums.js';
+import { EnrollmentStateMachineService } from '../services/enrollment-state-machine.service.js';
+import { EnrollmentTokenService, hashEnrollmentToken } from '../services/enrollment-token.service.js';
 import { EnrollmentTokenGuard } from './enrollment-token.guard.js';
-import { EnrollmentTokenService, hashEnrollmentToken } from './enrollment-token.service.js';
-import { Enrollment } from './entities/enrollment.entity.js';
-import { EnrollmentStatus, EnrollmentStep } from './entities/enrollment.enums.js';
 
 describe('EnrollmentTokenGuard', () => {
+  const PUBLIC_ID = '019b0000-0000-7000-8000-000000000042';
+  const OTHER_PUBLIC_ID = '019b0000-0000-7000-8000-000000000043';
   const findOne = jest.fn<Promise<Enrollment | null>, [typeof Enrollment, { id: bigint }]>();
   const flush = jest.fn<Promise<void>, []>();
   const expireIfDue = jest.fn<boolean, [Enrollment, Date]>();
@@ -28,8 +30,8 @@ describe('EnrollmentTokenGuard', () => {
     revokeByHash.mockReset().mockResolvedValue(undefined);
   });
 
-  function context(authorization?: string | string[]): ExecutionContext {
-    const request = { headers: { authorization } };
+  function context(authorization?: string | string[], publicId = PUBLIC_ID): ExecutionContext {
+    const request = { headers: { authorization }, params: { publicId } };
     return {
       switchToHttp: () => ({ getRequest: () => request }),
     } as unknown as ExecutionContext;
@@ -38,6 +40,7 @@ describe('EnrollmentTokenGuard', () => {
   function enrollment(status = EnrollmentStatus.INITIAL): Enrollment {
     return Object.assign(new Enrollment(), {
       id: 42n,
+      publicId: PUBLIC_ID,
       status,
       currentStep: EnrollmentStep.NATIONAL_CODE,
       expiresAt: new Date(Date.now() + 60_000),
@@ -68,6 +71,16 @@ describe('EnrollmentTokenGuard', () => {
     expect(findEnrollmentId).not.toHaveBeenCalled();
   });
 
+  it('rejects malformed public IDs before looking up a token', async () => {
+    await expect(
+      guard.canActivate(context(`Bearer ${'a'.repeat(43)}`, 'not-a-uuid')),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      status: HttpStatus.BAD_REQUEST,
+    });
+    expect(findEnrollmentId).not.toHaveBeenCalled();
+  });
+
   it('rejects an unknown token without revealing that it was unknown', async () => {
     findEnrollmentId.mockResolvedValue(null);
 
@@ -80,7 +93,10 @@ describe('EnrollmentTokenGuard', () => {
     const record = enrollment();
     findEnrollmentId.mockResolvedValue('42');
     findOne.mockResolvedValue(record);
-    const request = { headers: { authorization: `Bearer ${'b'.repeat(43)}` } };
+    const request = {
+      headers: { authorization: `Bearer ${'b'.repeat(43)}` },
+      params: { publicId: PUBLIC_ID },
+    };
     const executionContext = {
       switchToHttp: () => ({ getRequest: () => request }),
     } as unknown as ExecutionContext;
@@ -90,9 +106,31 @@ describe('EnrollmentTokenGuard', () => {
     expect(findOne).toHaveBeenCalledWith(Enrollment, { id: 42n });
     expect(request).toMatchObject({
       enrollment: record,
-      enrollmentTokenHash: hashEnrollmentToken('b'.repeat(43)),
     });
     expect(expireIfDue).toHaveBeenCalledWith(record, expect.any(Date));
+  });
+
+  it('returns the same not-found error when a token targets another enrollment without changing either', async () => {
+    const record = enrollment();
+    findEnrollmentId.mockResolvedValue('42');
+    findOne.mockResolvedValue(record);
+
+    await expect(
+      guard.canActivate(context(`Bearer ${'b'.repeat(43)}`, OTHER_PUBLIC_ID)),
+    ).rejects.toMatchObject({ code: 'ENROLLMENT_NOT_FOUND', status: HttpStatus.NOT_FOUND });
+
+    expect(expireIfDue).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
+    expect(revokeByHash).not.toHaveBeenCalled();
+    expect(record.status).toBe(EnrollmentStatus.INITIAL);
+  });
+
+  it('returns not found for the removed legacy /me path', async () => {
+    await expect(guard.canActivate(context(undefined, 'me'))).rejects.toMatchObject({
+      code: 'ENROLLMENT_NOT_FOUND',
+      status: HttpStatus.NOT_FOUND,
+    });
+    expect(findEnrollmentId).not.toHaveBeenCalled();
   });
 
   it('flushes expiry, revokes the token, and returns the enrollment-expired error', async () => {

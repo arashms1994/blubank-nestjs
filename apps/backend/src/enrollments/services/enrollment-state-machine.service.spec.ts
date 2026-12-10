@@ -1,13 +1,13 @@
-import { AppException } from '../common/app-exception.js';
-import { EnrollmentStateMachineService } from './enrollment-state-machine.service.js';
-import { Enrollment } from './entities/enrollment.entity.js';
+import { AppException } from '../../common/app-exception.js';
+import { Enrollment } from '../entities/enrollment.entity.js';
 import {
   ENROLLMENT_STATUS_TRANSITIONS,
   ENROLLMENT_STEPS,
   EnrollmentStatus,
   EnrollmentStep,
   EXPIRABLE_STATUSES,
-} from './entities/enrollment.enums.js';
+} from '../entities/enrollment.enums.js';
+import { EnrollmentStateMachineService } from './enrollment-state-machine.service.js';
 
 const NOW = new Date('2026-12-05T08:00:00.000Z');
 const EXPIRES_AT = new Date('2026-12-06T08:00:00.000Z');

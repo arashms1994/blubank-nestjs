@@ -27,7 +27,7 @@ Only the project owner adds rules to this section. Don't invent new ones.
 
 ### Turborepo
 
-- Follow the Turborepo skill in `.claude/skills/turborepo/`. It reads the docs bundled with the installed `turbo` (`node_modules/turbo/docs/README.md`). If the skill conflicts with a prompt, the skill wins, and the conflict must be reported.
+- Follow the Turborepo skill in `.agents/skills/turborepo/`. It reads the docs bundled with the installed `turbo` (`node_modules/turbo/docs/README.md`). If the skill conflicts with a prompt, the skill wins, and the conflict must be reported.
 
 ### Definition of done
 

@@ -1,14 +1,14 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 
-import { AppException } from '../common/app-exception.js';
-import { Enrollment } from './entities/enrollment.entity.js';
+import { AppException } from '../../common/app-exception.js';
+import { Enrollment } from '../entities/enrollment.entity.js';
 import {
   ENROLLMENT_STATUS_TRANSITIONS,
   ENROLLMENT_STEPS,
   EnrollmentStatus,
   EnrollmentStep,
   EXPIRABLE_STATUSES,
-} from './entities/enrollment.enums.js';
+} from '../entities/enrollment.enums.js';
 
 interface EnrollmentNextState {
   status: EnrollmentStatus;

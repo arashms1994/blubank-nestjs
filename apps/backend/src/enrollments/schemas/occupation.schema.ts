@@ -1,16 +1,18 @@
 import { z } from 'zod';
 
-export function normalizeOccupation(value: string): string {
-  return value.trim();
-}
-
-export const occupationSchema = z
+export const occupationSelectionSchema = z
   .object({
-    occupation: z.string().refine((value) => {
-      const normalized = normalizeOccupation(value);
-      return normalized.length >= 2 && normalized.length <= 100;
-    }),
+    occupationCode: z.string().regex(/^[a-z][a-z0-9_]{1,49}$/),
   })
   .meta({ id: 'EnrollmentOccupationRequest' });
 
-export type OccupationDto = z.infer<typeof occupationSchema>;
+export const occupationOptionSchema = z
+  .object({
+    code: z.string(),
+    label: z.string(),
+    category: z.string(),
+  })
+  .meta({ id: 'OccupationOption' });
+
+export type OccupationDto = z.infer<typeof occupationSelectionSchema>;
+export type OccupationOptionDto = z.infer<typeof occupationOptionSchema>;

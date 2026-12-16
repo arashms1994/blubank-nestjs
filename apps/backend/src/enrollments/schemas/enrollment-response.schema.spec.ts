@@ -1,5 +1,6 @@
 import { Enrollment } from '../entities/enrollment.entity.js';
 import { EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums.js';
+import { Occupation } from '../entities/occupation.entity.js';
 import { toEnrollmentResponse } from './enrollment-response.schema.js';
 
 describe('toEnrollmentResponse', () => {
@@ -19,7 +20,12 @@ describe('toEnrollmentResponse', () => {
       referralCode: null,
       username: 'applicant_1',
       passwordHash: 'private-password-hash',
-      occupation: 'مهندس',
+      occupation: Object.assign(new Occupation(), {
+        code: 'engineer',
+        label: 'مهندس',
+        category: 'مشاغل آزاد، تخصصی و فنی',
+        position: 9,
+      }),
       videoKey: 'private-video-key',
     });
 
@@ -32,7 +38,7 @@ describe('toEnrollmentResponse', () => {
       birthDate: enrollment.birthDate,
       referralCode: null,
       username: enrollment.username,
-      occupation: enrollment.occupation,
+      occupation: enrollment.occupation?.label,
       hasVideo: true,
     });
     expect(Object.keys(response).sort()).toEqual([

@@ -1,7 +1,7 @@
 import { birthDateSchema, isAdultOnTehranDate } from './birth-date.schema.js';
 import { fullNameSchema, normalizePersianName } from './full-name.schema.js';
 import { hasValidIranianNationalCode, nationalCodeSchema } from './national-code.schema.js';
-import { normalizeOccupation, occupationSchema } from './occupation.schema.js';
+import { occupationSelectionSchema } from './occupation.schema.js';
 import { passwordSchema } from './password.schema.js';
 import { referralCodeSchema } from './referral-code.schema.js';
 import { normalizeUsername, usernameSchema } from './username.schema.js';
@@ -11,7 +11,6 @@ const arabicNationalCode = '\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u06
 const arabicName = '\u0639\u0644\u064a';
 const arabicKafName = '\u0643\u0627\u0638\u0645';
 const normalizedName = '\u0639\u0644\u06cc \u06a9\u0627\u0638\u0645';
-const persianOccupation = '\u0645\u0647\u0646\u062f\u0633';
 const validPersianLastName = '\u0631\u0636\u0627\u06cc\u06cc';
 
 describe('enrollment step schemas', () => {
@@ -95,10 +94,9 @@ describe('enrollment step schemas', () => {
     },
   );
 
-  it('trims occupation and enforces its normalized length', () => {
-    expect(occupationSchema.safeParse({ occupation: ` ${persianOccupation} ` }).success).toBe(true);
-    expect(normalizeOccupation(` ${persianOccupation} `)).toBe(persianOccupation);
-    expect(occupationSchema.safeParse({ occupation: ' a ' }).success).toBe(false);
-    expect(occupationSchema.safeParse({ occupation: ` ${'a'.repeat(101)} ` }).success).toBe(false);
+  it('accepts only an occupation code selection', () => {
+    expect(occupationSelectionSchema.safeParse({ occupationCode: 'engineer' }).success).toBe(true);
+    expect(occupationSelectionSchema.safeParse({ occupationCode: 'مهندس' }).success).toBe(false);
+    expect(occupationSelectionSchema.safeParse({ occupation: 'مهندس' }).success).toBe(false);
   });
 });

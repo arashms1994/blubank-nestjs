@@ -8,6 +8,7 @@ import { AppException } from '../../common/app-exception.js';
 import { RedisService } from '../../common/redis/redis.service.js';
 import { Enrollment } from '../entities/enrollment.entity.js';
 import { EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums.js';
+import { Occupation } from '../entities/occupation.entity.js';
 import type { BirthDateDto } from '../schemas/birth-date.schema.js';
 import { toEnrollmentState } from '../schemas/enrollment-state-response.schema.js';
 import type { EnrollmentVerificationResponseDto } from '../schemas/enrollment-verification-response.schema.js';
@@ -16,7 +17,6 @@ import { normalizePersianName } from '../schemas/full-name.schema.js';
 import type { NationalCodeDto } from '../schemas/national-code.schema.js';
 import { normalizeIranianDigits } from '../schemas/national-code.schema.js';
 import type { OccupationDto } from '../schemas/occupation.schema.js';
-import { normalizeOccupation } from '../schemas/occupation.schema.js';
 import type { PasswordDto } from '../schemas/password.schema.js';
 import type { ReferralCodeDto } from '../schemas/referral-code.schema.js';
 import type { UsernameDto } from '../schemas/username.schema.js';
@@ -241,10 +241,22 @@ export class EnrollmentsService {
     enrollment: Enrollment,
     input: OccupationDto,
   ): Promise<ReturnType<typeof toEnrollmentState>> {
-    const occupation = normalizeOccupation(input.occupation);
+    const occupation = await this.em.findOne(Occupation, { code: input.occupationCode });
+    if (occupation === null) {
+      throw new AppException(
+        'OCCUPATION_INVALID',
+        HttpStatus.BAD_REQUEST,
+        'لطفاً یکی از مشاغل موجود در فهرست را انتخاب کنید',
+      );
+    }
+
     return this.executeStep(enrollment, EnrollmentStep.OCCUPATION, () => {
       enrollment.occupation = occupation;
     });
+  }
+
+  async listOccupations(): Promise<Occupation[]> {
+    return this.em.find(Occupation, {}, { orderBy: { position: 'asc' } });
   }
 
   private async createVerificationResponse(

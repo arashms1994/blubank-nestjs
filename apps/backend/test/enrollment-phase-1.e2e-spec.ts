@@ -396,7 +396,7 @@ describe('Enrollment API (local PostgreSQL)', () => {
         ['referral-code', { referralCode: 'AB1234' }],
         ['username', { username: username.toUpperCase() }],
         ['password', { password: 'Applicant8' }],
-        ['occupation', { occupation: ' مهندس نرم‌افزار ' }],
+        ['occupation', { occupationCode: 'engineer' }],
       ] as const;
 
       for (const [step, payload] of steps) {
@@ -415,7 +415,7 @@ describe('Enrollment API (local PostgreSQL)', () => {
         birthDate: '1990-05-10',
         referralCode: 'AB1234',
         username: username.toLowerCase(),
-        occupation: 'مهندس نرم‌افزار',
+        occupation: { code: 'engineer', label: 'مهندس' },
         currentStep: EnrollmentStep.VIDEO_VERIFICATION,
         status: EnrollmentStatus.IN_PROGRESS,
       });

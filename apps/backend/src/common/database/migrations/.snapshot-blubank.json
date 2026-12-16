@@ -95,7 +95,7 @@
           "length": 6,
           "precision": null,
           "scale": null,
-          "default": "now() + interval '1 day'",
+          "default": "(now() + '1 day'::interval)",
           "comment": null,
           "collation": null,
           "enumItems": [],
@@ -160,7 +160,7 @@
           "autoincrement": false,
           "primary": false,
           "nullable": true,
-          "unique": false,
+          "unique": true,
           "length": 10,
           "precision": null,
           "scale": null,
@@ -170,8 +170,25 @@
           "enumItems": [],
           "mappedType": "string"
         },
-        "occupation": {
-          "name": "occupation",
+        "occupation_id": {
+          "name": "occupation_id",
+          "type": "bigint",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "bigint"
+        },
+        "occupation_legacy": {
+          "name": "occupation_legacy",
           "type": "varchar(100)",
           "unsigned": false,
           "autoincrement": false,
@@ -211,7 +228,7 @@
           "autoincrement": false,
           "primary": false,
           "nullable": false,
-          "unique": false,
+          "unique": true,
           "length": 11,
           "precision": null,
           "scale": null,
@@ -320,7 +337,7 @@
           "autoincrement": false,
           "primary": false,
           "nullable": true,
-          "unique": false,
+          "unique": true,
           "length": 30,
           "precision": null,
           "scale": null,
@@ -367,22 +384,22 @@
       },
       "indexes": [
         {
-          "columnNames": [],
+          "columnNames": ["national_code"],
           "composite": false,
           "constraint": false,
           "keyName": "enrollments_national_code_not_expired_unique",
           "primary": false,
-          "unique": false,
-          "expression": "create unique index \"enrollments_national_code_not_expired_unique\" on \"enrollments\" (\"national_code\") where \"national_code\" is not null and \"status\" <> 'EXPIRED'"
+          "unique": true,
+          "where": "(national_code IS NOT NULL) AND (status <> 'EXPIRED'::text)"
         },
         {
-          "columnNames": [],
+          "columnNames": ["phone_number"],
           "composite": false,
           "constraint": false,
           "keyName": "enrollments_phone_number_not_expired_unique",
           "primary": false,
-          "unique": false,
-          "expression": "create unique index \"enrollments_phone_number_not_expired_unique\" on \"enrollments\" (\"phone_number\") where \"status\" <> 'EXPIRED'"
+          "unique": true,
+          "where": "status <> 'EXPIRED'::text"
         },
         {
           "columnNames": ["id"],
@@ -401,13 +418,13 @@
           "unique": true
         },
         {
-          "columnNames": [],
+          "columnNames": ["username"],
           "composite": false,
           "constraint": false,
           "keyName": "enrollments_username_not_expired_unique",
           "primary": false,
-          "unique": false,
-          "expression": "create unique index \"enrollments_username_not_expired_unique\" on \"enrollments\" (\"username\") where \"username\" is not null and \"status\" <> 'EXPIRED'"
+          "unique": true,
+          "where": "(username IS NOT NULL) AND (status <> 'EXPIRED'::text)"
         }
       ],
       "checks": [
@@ -424,6 +441,197 @@
           "columnName": "status"
         }
       ],
+      "triggers": [],
+      "foreignKeys": {
+        "enrollments_occupation_id_foreign": {
+          "columnNames": ["occupation_id"],
+          "constraintName": "enrollments_occupation_id_foreign",
+          "localTableName": "public.enrollments",
+          "referencedColumnNames": ["id"],
+          "referencedTableName": "public.occupations",
+          "deleteRule": "set null"
+        }
+      },
+      "comment": null
+    },
+    {
+      "name": "occupations",
+      "schema": "public",
+      "columns": {
+        "category": {
+          "name": "category",
+          "type": "varchar(100)",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 100,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "string"
+        },
+        "code": {
+          "name": "code",
+          "type": "varchar(50)",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": true,
+          "length": 50,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "string"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamptz(6)",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "bigint",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "bigint"
+        },
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "unsigned": false,
+          "autoincrement": true,
+          "primary": true,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "bigint",
+          "generated": "by default as identity"
+        },
+        "label": {
+          "name": "label",
+          "type": "varchar(100)",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 100,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "string"
+        },
+        "position": {
+          "name": "position",
+          "type": "int",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamptz(6)",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "bigint",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "bigint"
+        }
+      },
+      "indexes": [
+        {
+          "columnNames": ["code"],
+          "composite": false,
+          "constraint": true,
+          "keyName": "occupations_code_unique",
+          "primary": false,
+          "unique": true
+        },
+        {
+          "columnNames": ["id"],
+          "composite": false,
+          "constraint": true,
+          "keyName": "occupations_pkey",
+          "primary": true,
+          "unique": true
+        }
+      ],
+      "checks": [],
       "triggers": [],
       "foreignKeys": {},
       "comment": null

@@ -48,7 +48,11 @@ import {
 import { enrollmentVerificationResponseSchema } from './schemas/enrollment-verification-response.schema.js';
 import { fullNameSchema } from './schemas/full-name.schema.js';
 import { nationalCodeSchema } from './schemas/national-code.schema.js';
-import { occupationSchema } from './schemas/occupation.schema.js';
+import {
+  type OccupationOptionDto,
+  occupationOptionSchema,
+  occupationSelectionSchema,
+} from './schemas/occupation.schema.js';
 import { passwordSchema } from './schemas/password.schema.js';
 import { referralCodeSchema } from './schemas/referral-code.schema.js';
 import { usernameSchema } from './schemas/username.schema.js';
@@ -218,6 +222,19 @@ export class EnrollmentsController {
     return this.enrollmentsService.verify(body.phoneNumber, body.otp);
   }
 
+  @Get('occupations')
+  @ApiOperation({ summary: 'List selectable occupations' })
+  @Throttle({ default: { limit: 60, ttl: minutes(1) } })
+  @ApiOkResponse({
+    description: 'The occupations available for enrollment.',
+    schema: apiResponseSchema(z.array(occupationOptionSchema)),
+  })
+  @ApiTooManyRequestsResponse({ description: 'The IP limit was reached.' })
+  async listOccupations(): Promise<OccupationOptionDto[]> {
+    const occupations = await this.enrollmentsService.listOccupations();
+    return occupations.map(({ code, label, category }) => ({ code, label, category }));
+  }
+
   @Get(':publicId')
   @UseGuards(EnrollmentTokenGuard)
   @ApiBearerAuth()
@@ -311,11 +328,12 @@ export class EnrollmentsController {
   }
 
   @Put(':publicId/occupation')
-  @enrollmentStepRoute(occupationSchema, 'Set the enrollment occupation')
+  @enrollmentStepRoute(occupationSelectionSchema, 'Set the enrollment occupation')
   setOccupation(
     @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
     _params: EnrollmentPublicIdParamsDto,
-    @Body(new ZodValidationPipe(occupationSchema)) body: z.infer<typeof occupationSchema>,
+    @Body(new ZodValidationPipe(occupationSelectionSchema))
+    body: z.infer<typeof occupationSelectionSchema>,
     @CurrentEnrollment() enrollment: Enrollment,
   ): Promise<EnrollmentStateResponseDto> {
     return this.enrollmentsService.setOccupation(enrollment, body);

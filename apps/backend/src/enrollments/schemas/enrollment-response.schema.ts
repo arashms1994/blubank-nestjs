@@ -30,7 +30,7 @@ export function toEnrollmentResponse(enrollment: Enrollment): EnrollmentResponse
     birthDate: enrollment.birthDate,
     referralCode: enrollment.referralCode,
     username: enrollment.username,
-    occupation: enrollment.occupation,
+    occupation: enrollment.occupation?.label ?? null,
     hasVideo: enrollment.videoKey !== null,
   };
 }

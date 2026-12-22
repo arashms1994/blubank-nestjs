@@ -24,6 +24,17 @@ export const envSchema = z
     REDIS_PASSWORD: z.string().optional(),
     REDIS_DB: z.coerce.number().int().min(0).default(0),
     REDIS_KEY_PREFIX: z.string().default(''),
+    S3_ENDPOINT: z.url(),
+    S3_REGION: z.string().min(1),
+    S3_ACCESS_KEY_ID: z.string().min(1),
+    S3_SECRET_ACCESS_KEY: z.string().min(1),
+    S3_BUCKET: z.string().min(1),
+    S3_FORCE_PATH_STYLE: z
+      .union([
+        z.literal('true').transform(() => true as const),
+        z.literal('false').transform(() => false as const),
+      ])
+      .default(false),
     BODY_LIMIT_BYTES: z.coerce.number().int().min(1).max(1_048_576).default(1_048_576),
     CORS_ORIGINS: z
       .string()

@@ -1,6 +1,7 @@
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Module } from '@nestjs/common';
 
+import { StorageModule } from '../storage/storage.module.js';
 import { EnrollmentsController } from './enrollments.controller.js';
 import { Enrollment } from './entities/enrollment.entity.js';
 import { Occupation } from './entities/occupation.entity.js';
@@ -10,7 +11,7 @@ import { EnrollmentTokenService } from './services/enrollment-token.service.js';
 import { EnrollmentsService } from './services/enrollments.service.js';
 
 @Module({
-  imports: [MikroOrmModule.forFeature([Enrollment, Occupation])],
+  imports: [MikroOrmModule.forFeature([Enrollment, Occupation]), StorageModule],
   controllers: [EnrollmentsController],
   providers: [
     EnrollmentsService,

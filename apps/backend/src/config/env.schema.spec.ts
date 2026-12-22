@@ -3,7 +3,16 @@ import { validateEnv as parseEnv } from './env.schema';
 const databaseUrl = 'postgresql://user:password@localhost:5432/test';
 
 function validateEnv(overrides: Record<string, unknown>) {
-  return parseEnv({ DATABASE_URL: databaseUrl, ...overrides });
+  return parseEnv({
+    DATABASE_URL: databaseUrl,
+    S3_ENDPOINT: 'http://127.0.0.1:9000',
+    S3_REGION: 'us-east-1',
+    S3_ACCESS_KEY_ID: 'test-access-key',
+    S3_SECRET_ACCESS_KEY: 'test-secret-key',
+    S3_BUCKET: 'test-bucket',
+    S3_FORCE_PATH_STYLE: 'true',
+    ...overrides,
+  });
 }
 
 describe('validateEnv', () => {
@@ -18,6 +27,12 @@ describe('validateEnv', () => {
       REDIS_PORT: 6379,
       REDIS_DB: 0,
       REDIS_KEY_PREFIX: '',
+      S3_ENDPOINT: 'http://127.0.0.1:9000',
+      S3_REGION: 'us-east-1',
+      S3_ACCESS_KEY_ID: 'test-access-key',
+      S3_SECRET_ACCESS_KEY: 'test-secret-key',
+      S3_BUCKET: 'test-bucket',
+      S3_FORCE_PATH_STYLE: true,
       BODY_LIMIT_BYTES: 1_048_576,
       CORS_ORIGINS: [],
       TRUST_PROXY: false,

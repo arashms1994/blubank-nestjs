@@ -1,11 +1,17 @@
 import { randomInt } from 'node:crypto';
+import { once } from 'node:events';
+import { PassThrough } from 'node:stream';
 
+import type { MultipartFile } from '@fastify/multipart';
 import { EntityManager, UniqueConstraintViolationException } from '@mikro-orm/core';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import * as argon2 from 'argon2';
+import type { FastifyRequest } from 'fastify';
+import { v7 as uuidv7 } from 'uuid';
 
 import { AppException } from '../../common/app-exception.js';
 import { RedisService } from '../../common/redis/redis.service.js';
+import { StorageService } from '../../storage/services/storage.service.js';
 import { Enrollment } from '../entities/enrollment.entity.js';
 import { EnrollmentStatus, EnrollmentStep } from '../entities/enrollment.enums.js';
 import { Occupation } from '../entities/occupation.entity.js';
@@ -23,6 +29,12 @@ import type { UsernameDto } from '../schemas/username.schema.js';
 import { normalizeUsername } from '../schemas/username.schema.js';
 import { EnrollmentStateMachineService } from './enrollment-state-machine.service.js';
 import { EnrollmentTokenService } from './enrollment-token.service.js';
+import {
+  detectVideoExtension,
+  VIDEO_FILE_SIZE_LIMIT,
+  VIDEO_HEADER_LIMIT,
+  type VideoExtension,
+} from './video-file.js';
 
 const OTP_TTL_MS = 120_000;
 const OTP_VERIFICATION_LIMIT = 5;
@@ -85,6 +97,7 @@ export class EnrollmentsService {
     private readonly em: EntityManager,
     private readonly enrollmentStateMachine: EnrollmentStateMachineService,
     private readonly enrollmentTokenService: EnrollmentTokenService,
+    private readonly storageService: StorageService,
   ) {}
 
   async createChallenge(phoneNumber: string): Promise<void> {
@@ -255,6 +268,79 @@ export class EnrollmentsService {
     });
   }
 
+  async uploadVideo(
+    enrollment: Enrollment,
+    request: FastifyRequest,
+    tokenHash: string,
+  ): Promise<ReturnType<typeof toEnrollmentState>> {
+    this.enrollmentStateMachine.assertCanExecuteStep(
+      enrollment,
+      EnrollmentStep.VIDEO_VERIFICATION,
+      new Date(),
+    );
+
+    let key: string | undefined;
+    try {
+      if (!request.isMultipart()) {
+        throw this.videoRequiredException();
+      }
+
+      let videoSeen = false;
+      for await (const part of request.parts()) {
+        if (part.type === 'field' || videoSeen || part.fieldname !== 'video') {
+          throw this.videoRequiredException();
+        }
+
+        videoSeen = true;
+        key = await this.uploadVideoPart(part, enrollment.publicId);
+      }
+
+      if (!videoSeen || key === undefined) {
+        throw this.videoRequiredException();
+      }
+
+      const storedKey = key;
+      this.enrollmentStateMachine.executeStep(
+        enrollment,
+        EnrollmentStep.VIDEO_VERIFICATION,
+        new Date(),
+        () => {
+          enrollment.videoKey = storedKey;
+        },
+      );
+      await this.em.flush();
+      await this.enrollmentTokenService.revokeByHash(tokenHash);
+      return toEnrollmentState(enrollment);
+    } catch (error) {
+      const normalizedError = this.normalizeVideoError(error);
+      let cleanupError: unknown;
+      if (key !== undefined) {
+        try {
+          await this.deleteVideoObject(key);
+        } catch (deleteError) {
+          cleanupError = deleteError;
+        }
+      }
+      if (
+        normalizedError instanceof AppException &&
+        normalizedError.code === 'ENROLLMENT_EXPIRED'
+      ) {
+        try {
+          await this.persistExpiration(enrollment);
+        } catch (expirationError) {
+          cleanupError ??= expirationError;
+        }
+      }
+      if (cleanupError !== undefined) {
+        if (cleanupError instanceof Error) {
+          throw cleanupError;
+        }
+        throw new Error('The video upload cleanup failed');
+      }
+      throw normalizedError;
+    }
+  }
+
   async listOccupations(): Promise<Occupation[]> {
     return this.em.find(Occupation, {}, { orderBy: { position: 'asc' } });
   }
@@ -295,6 +381,162 @@ export class EnrollmentsService {
     return toEnrollmentState(enrollment);
   }
 
+  private async uploadVideoPart(part: MultipartFile, publicId: string): Promise<string> {
+    let key: string | undefined;
+    let uploadPromise: Promise<void> | undefined;
+    let uploadStream: PassThrough | undefined;
+
+    try {
+      const iterator = part.file[Symbol.asyncIterator]();
+      let header = Buffer.alloc(0);
+      let bytes = 0;
+      let extension: VideoExtension | null = null;
+
+      while (uploadPromise === undefined) {
+        const next = await iterator.next();
+        if (next.done) {
+          break;
+        }
+
+        const chunk = toBuffer(next.value);
+        bytes += chunk.length;
+        if (bytes > VIDEO_FILE_SIZE_LIMIT) {
+          part.file.destroy();
+          throw this.videoTooLargeException();
+        }
+
+        const previousHeader = header;
+        const remainingHeaderBytes = VIDEO_HEADER_LIMIT - previousHeader.length;
+        if (remainingHeaderBytes > 0) {
+          header = Buffer.concat([previousHeader, chunk.subarray(0, remainingHeaderBytes)]);
+        }
+        extension = detectVideoExtension(header);
+        if (extension === null) {
+          if (header.length >= VIDEO_HEADER_LIMIT) {
+            throw this.videoTypeNotAllowedException();
+          }
+          continue;
+        }
+
+        key = `enrollments/${publicId}/${uuidv7()}.${extension}`;
+        uploadStream = new PassThrough();
+        uploadPromise = this.storageService.upload(
+          key,
+          uploadStream,
+          extension === 'mp4' ? 'video/mp4' : 'video/webm',
+        );
+        await this.writeUploadChunk(uploadStream, previousHeader);
+        await this.writeUploadChunk(uploadStream, chunk);
+      }
+
+      if (uploadPromise === undefined || uploadStream === undefined || key === undefined) {
+        throw this.videoTypeNotAllowedException();
+      }
+
+      while (true) {
+        const next = await iterator.next();
+        if (next.done) {
+          break;
+        }
+
+        const chunk = toBuffer(next.value);
+        bytes += chunk.length;
+        if (bytes > VIDEO_FILE_SIZE_LIMIT) {
+          part.file.destroy();
+          throw this.videoTooLargeException();
+        }
+        await this.writeUploadChunk(uploadStream, chunk);
+      }
+
+      if (part.file.truncated) {
+        throw this.videoTooLargeException();
+      }
+
+      uploadStream.end();
+      await uploadPromise;
+      return key;
+    } catch (error) {
+      uploadStream?.destroy(error instanceof Error ? error : undefined);
+      if (uploadPromise !== undefined) {
+        try {
+          await uploadPromise;
+        } catch {
+          // The original upload or parser error is the useful response.
+        }
+      }
+      if (key !== undefined) {
+        await this.deleteVideoObject(key);
+      }
+      throw error;
+    }
+  }
+
+  private async writeUploadChunk(stream: PassThrough, chunk: Buffer): Promise<void> {
+    if (stream.write(chunk)) {
+      return;
+    }
+    await once(stream, 'drain');
+  }
+
+  private normalizeVideoError(error: unknown): unknown {
+    if (error instanceof AppException) {
+      return error;
+    }
+
+    const code = this.errorCode(error);
+    if (code === 'FST_REQ_FILE_TOO_LARGE') {
+      return this.videoTooLargeException();
+    }
+    if (
+      code === 'FST_INVALID_MULTIPART_CONTENT_TYPE' ||
+      code === 'FST_FIELDS_LIMIT' ||
+      code === 'FST_FILES_LIMIT' ||
+      code === 'FST_PARTS_LIMIT'
+    ) {
+      return this.videoRequiredException();
+    }
+    return error;
+  }
+
+  private errorCode(error: unknown): string | undefined {
+    if (error === null || typeof error !== 'object' || !('code' in error)) {
+      return undefined;
+    }
+    const code = (error as { code?: unknown }).code;
+    return typeof code === 'string' ? code : undefined;
+  }
+
+  private async persistExpiration(enrollment: Enrollment): Promise<void> {
+    if (!this.enrollmentStateMachine.expireIfDue(enrollment, new Date())) {
+      return;
+    }
+    await this.em.flush();
+  }
+
+  private async deleteVideoObject(key: string): Promise<void> {
+    await this.storageService.delete(key);
+  }
+
+  private videoRequiredException(): AppException {
+    return new AppException('VIDEO_REQUIRED', HttpStatus.BAD_REQUEST, 'بارگذاری ویدئو الزامی است');
+  }
+
+  private videoTooLargeException(): AppException {
+    return new AppException(
+      'VIDEO_TOO_LARGE',
+      HttpStatus.PAYLOAD_TOO_LARGE,
+      'حجم ویدئو نمی‌تواند بیشتر از ۲۰ مگابایت باشد',
+    );
+  }
+
+  private videoTypeNotAllowedException(): AppException {
+    return new AppException(
+      'VIDEO_TYPE_NOT_ALLOWED',
+      HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+      'نوع فایل ویدئو مجاز نیست',
+    );
+  }
+
   private async assertNationalCodeAvailable(
     enrollment: Enrollment,
     nationalCode: string,
@@ -328,4 +570,14 @@ export class EnrollmentsService {
       `${fieldName} قبلاً برای یک ثبت‌نام فعال ثبت شده است`,
     );
   }
+}
+
+function toBuffer(value: unknown): Buffer {
+  if (Buffer.isBuffer(value)) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    return Buffer.from(value);
+  }
+  throw new TypeError('The multipart video stream returned a non-binary chunk');
 }

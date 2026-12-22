@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Put,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -15,18 +16,22 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
   ApiGoneResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { minutes, Throttle } from '@nestjs/throttler';
+import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
+import { AppException } from '../common/app-exception.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { Enrollment } from './entities/enrollment.entity.js';
 import { CurrentEnrollment } from './guards/current-enrollment.decorator.js';
@@ -56,6 +61,10 @@ import {
 import { passwordSchema } from './schemas/password.schema.js';
 import { referralCodeSchema } from './schemas/referral-code.schema.js';
 import { usernameSchema } from './schemas/username.schema.js';
+import {
+  extractEnrollmentBearerToken,
+  hashEnrollmentToken,
+} from './services/enrollment-token.service.js';
 import { EnrollmentsService } from './services/enrollments.service.js';
 
 const INVALID_ENROLLMENT_INPUT_MESSAGE = 'شماره همراه یا کد تأیید صحیح نمی‌باشد';
@@ -337,5 +346,51 @@ export class EnrollmentsController {
     @CurrentEnrollment() enrollment: Enrollment,
   ): Promise<EnrollmentStateResponseDto> {
     return this.enrollmentsService.setOccupation(enrollment, body);
+  }
+
+  @Put(':publicId/video')
+  @UseGuards(EnrollmentTokenGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Upload the enrollment video verification' })
+  @ApiParam(enrollmentPublicIdApiParam())
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['video'],
+      properties: { video: { type: 'string', format: 'binary' } },
+    },
+  })
+  @Throttle({ default: { limit: 3, ttl: minutes(1) } })
+  @ApiOkResponse({ schema: apiResponseSchema(enrollmentStateResponseSchema) })
+  @ApiBadRequestResponse({ description: 'A multipart video file is required.' })
+  @ApiConflictResponse({ description: 'The video step is not allowed or enrollment changed.' })
+  @ApiNotFoundResponse({
+    description: 'The enrollment does not exist or belongs to another token.',
+  })
+  @ApiUnauthorizedResponse({ description: 'The enrollment token is missing or invalid.' })
+  @ApiGoneResponse({ description: 'The enrollment has expired.' })
+  @ApiResponse({ status: HttpStatus.PAYLOAD_TOO_LARGE, description: 'The video exceeds 20 MB.' })
+  @ApiResponse({
+    status: HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+    description: 'The video type is not allowed.',
+  })
+  @ApiTooManyRequestsResponse({ description: 'The IP limit was reached.' })
+  uploadVideo(
+    @Param(new ZodValidationPipe(enrollmentPublicIdParamsSchema))
+    _params: EnrollmentPublicIdParamsDto,
+    @CurrentEnrollment() enrollment: Enrollment,
+    @Req() request: FastifyRequest,
+  ): Promise<EnrollmentStateResponseDto> {
+    const token = extractEnrollmentBearerToken(request.headers.authorization);
+    if (token === null) {
+      throw new AppException(
+        'ENROLLMENT_TOKEN_INVALID',
+        HttpStatus.UNAUTHORIZED,
+        'اعتبار دسترسی ثبت‌نام نامعتبر یا منقضی شده است',
+      );
+    }
+
+    return this.enrollmentsService.uploadVideo(enrollment, request, hashEnrollmentToken(token));
   }
 }

@@ -1,12 +1,20 @@
 import { randomInt } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { parseEnv } from 'node:util';
 
+import {
+  DeleteObjectCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { MikroORM, OptimisticLockError } from '@mikro-orm/core';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { PostgreSqlDriver } from '@mikro-orm/postgresql';
 import { Global, Module, VersioningType } from '@nestjs/common';
-import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import { ConfigModule } from '@nestjs/config';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import * as argon2 from 'argon2';
 import { PinoLogger } from 'nestjs-pino';
@@ -16,13 +24,17 @@ import { ApiResponseInterceptor } from '../src/common/api-response.interceptor.j
 import { databaseOptions } from '../src/common/database/database.config.js';
 import { HttpExceptionFilter } from '../src/common/http-exception.filter.js';
 import { RedisService } from '../src/common/redis/redis.service.js';
-import { databaseUrlSchema } from '../src/config/env.schema.js';
+import { databaseUrlSchema, validateEnv } from '../src/config/env.schema.js';
 import { EnrollmentsModule } from '../src/enrollments/enrollments.module.js';
 import { Enrollment } from '../src/enrollments/entities/enrollment.entity.js';
 import { EnrollmentStatus, EnrollmentStep } from '../src/enrollments/entities/enrollment.enums.js';
 import { enrollmentResponseSchema } from '../src/enrollments/schemas/enrollment-response.schema.js';
 import { enrollmentStateResponseSchema } from '../src/enrollments/schemas/enrollment-state-response.schema.js';
 import { enrollmentVerificationResponseSchema } from '../src/enrollments/schemas/enrollment-verification-response.schema.js';
+import { createTestApp } from './create-test-app.js';
+
+const VIDEO_BUCKET = 'enrollment-videos';
+const MP4_HEADER = Buffer.from('0000ftypisom', 'ascii');
 
 const redisValues = new Map<string, string>();
 
@@ -53,6 +65,9 @@ describe('Enrollment API (local PostgreSQL)', () => {
   let app: NestFastifyApplication;
   let orm: MikroORM;
   const ownedPublicIds = new Set<string>();
+  const ownedVideoKeys = new Set<string>();
+  const videoPublicIdsForCleanup = new Set<string>();
+  let s3Client: S3Client | undefined;
 
   beforeAll(async () => {
     if (process.env.NODE_ENV !== 'development') {
@@ -91,8 +106,13 @@ describe('Enrollment API (local PostgreSQL)', () => {
       throw new Error('The connected PostgreSQL database does not match DATABASE_URL.');
     }
 
-    const moduleFixture = await Test.createTestingModule({
+    const moduleBuilder = Test.createTestingModule({
       imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          envFilePath: [`.env.${process.env.NODE_ENV ?? 'development'}`, '.env'],
+          validate: validateEnv,
+        }),
         TestRedisModule,
         MikroOrmModule.forRoot({
           driver: PostgreSqlDriver,
@@ -107,24 +127,41 @@ describe('Enrollment API (local PostgreSQL)', () => {
         HttpExceptionFilter,
         { provide: PinoLogger, useValue: { error: jest.fn() } },
       ],
-    }).compile();
-    app = moduleFixture.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), {
-      logger: false,
     });
-    app.useGlobalInterceptors(app.get(ApiResponseInterceptor));
-    app.useGlobalFilters(app.get(HttpExceptionFilter));
-    app.setGlobalPrefix('api');
-    app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
-    await app.init();
-    await app.getHttpAdapter().getInstance().ready();
+    const moduleFixture = await moduleBuilder.compile();
+    s3Client = moduleFixture.get(S3Client);
+    app = await createTestApp(moduleFixture, (testApp) => {
+      testApp.useGlobalInterceptors(testApp.get(ApiResponseInterceptor));
+      testApp.useGlobalFilters(testApp.get(HttpExceptionFilter));
+      testApp.setGlobalPrefix('api');
+      testApp.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+    });
   }, 15_000);
 
   afterAll(async () => {
+    for (const key of ownedVideoKeys) {
+      await s3Client?.send(
+        new DeleteObjectCommand({
+          Bucket: VIDEO_BUCKET,
+          Key: key,
+        }),
+      );
+    }
     if (ownedPublicIds.size > 0) {
       await orm.em.fork().nativeDelete(Enrollment, { publicId: { $in: [...ownedPublicIds] } });
     }
     await app?.close();
     await orm?.close(true);
+  });
+
+  afterEach(async () => {
+    for (const publicId of videoPublicIdsForCleanup) {
+      for (const key of await listVideoKeys(publicId)) {
+        await getS3Client().send(new DeleteObjectCommand({ Bucket: VIDEO_BUCKET, Key: key }));
+      }
+    }
+    ownedVideoKeys.clear();
+    videoPublicIdsForCleanup.clear();
   });
 
   async function verify(phoneNumber: string) {
@@ -139,6 +176,19 @@ describe('Enrollment API (local PostgreSQL)', () => {
     expect(response.statusCode).toBe(200);
     ownedPublicIds.add(body.data.enrollment.publicId);
     return body.data;
+  }
+
+  async function readyForVideo(phoneNumber: string) {
+    const verified = await verify(phoneNumber);
+    videoPublicIdsForCleanup.add(verified.enrollment.publicId);
+    await orm.em
+      .fork()
+      .nativeUpdate(
+        Enrollment,
+        { publicId: verified.enrollment.publicId },
+        { status: EnrollmentStatus.IN_PROGRESS, currentStep: EnrollmentStep.VIDEO_VERIFICATION },
+      );
+    return verified;
   }
 
   function publicPath(publicId: string, step?: string): string {
@@ -156,6 +206,79 @@ describe('Enrollment API (local PostgreSQL)', () => {
       headers: { authorization: `Bearer ${verified.accessToken}` },
       payload,
     });
+  }
+
+  function multipartVideo(
+    content: Buffer,
+    options: { fieldName?: string; filename?: string; contentType?: string } = {},
+  ): { payload: Buffer; contentType: string } {
+    const boundary = `video-${randomInt(1_000_000, 9_999_999)}`;
+    const fieldName = options.fieldName ?? 'video';
+    const filename = options.filename ?? 'ignored.mp4';
+    const contentType = options.contentType ?? 'application/octet-stream';
+    const prefix = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`,
+    );
+    const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
+    return {
+      payload: Buffer.concat([prefix, content, suffix]),
+      contentType: `multipart/form-data; boundary=${boundary}`,
+    };
+  }
+
+  async function putVideo(
+    verified: Awaited<ReturnType<typeof verify>>,
+    content: Buffer,
+    options: { fieldName?: string; filename?: string; contentType?: string } = {},
+  ) {
+    const form = multipartVideo(content, options);
+    return app.inject({
+      method: 'PUT',
+      url: `${publicPath(verified.enrollment.publicId)}/video`,
+      headers: {
+        authorization: `Bearer ${verified.accessToken}`,
+        'content-type': form.contentType,
+      },
+      payload: form.payload,
+    });
+  }
+
+  async function listVideoKeys(publicId: string): Promise<string[]> {
+    if (s3Client === undefined) {
+      throw new Error('The S3 client has not been initialized.');
+    }
+    const result = await s3Client.send(
+      new ListObjectsV2Command({
+        Bucket: VIDEO_BUCKET,
+        Prefix: `enrollments/${publicId}/`,
+      }),
+    );
+    return (result.Contents ?? []).flatMap((item) => (item.Key === undefined ? [] : [item.Key]));
+  }
+
+  function getS3Client(): S3Client {
+    if (s3Client === undefined) {
+      throw new Error('The S3 client has not been initialized.');
+    }
+    return s3Client;
+  }
+
+  function delayedMultipartVideo(content: Buffer): { payload: Readable; contentType: string } {
+    const boundary = `video-${randomInt(1_000_000, 9_999_999)}`;
+    const prefix = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="ignored.mp4"\r\nContent-Type: video/mp4\r\n\r\n`,
+    );
+    const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
+    const payload = Readable.from(
+      (async function* () {
+        yield prefix;
+        yield content.subarray(0, 8);
+        await new Promise((resolve) => setTimeout(resolve, 1_200));
+        yield content.subarray(8);
+        yield suffix;
+      })(),
+    );
+    return { payload, contentType: `multipart/form-data; boundary=${boundary}` };
   }
 
   async function newUniqueNationalCode(): Promise<string> {
@@ -518,6 +641,227 @@ describe('Enrollment API (local PostgreSQL)', () => {
         expect(
           z.object({ error: z.object({ code: z.string() }) }).parse(malformed.json()).error.code,
         ).toBe('VALIDATION_FAILED');
+      });
+    });
+  });
+
+  it('uploads a video to Silo, completes enrollment, and revokes the old token', async () => {
+    await withPhone(async (phoneNumber) => {
+      const verified = await readyForVideo(phoneNumber);
+      const response = await putVideo(verified, MP4_HEADER, {
+        filename: 'misleading.png',
+        contentType: 'image/png',
+      });
+
+      expect(response.statusCode).toBe(200);
+      const state = z.object({ data: enrollmentStateResponseSchema }).parse(response.json()).data;
+      expect(state).toMatchObject({
+        publicId: verified.enrollment.publicId,
+        status: EnrollmentStatus.PENDING_REVIEW,
+        currentStep: EnrollmentStep.COMPLETED,
+      });
+
+      const enrollment = await orm.em.fork().findOneOrFail(Enrollment, {
+        publicId: verified.enrollment.publicId,
+      });
+      expect(enrollment.videoKey).toMatch(
+        new RegExp(`^enrollments/${verified.enrollment.publicId}/[0-9a-f-]+\\.mp4$`),
+      );
+      const videoKey = enrollment.videoKey;
+      if (videoKey === null) {
+        throw new Error('The successful video upload did not save its object key.');
+      }
+      ownedVideoKeys.add(videoKey);
+      await getS3Client().send(new HeadObjectCommand({ Bucket: VIDEO_BUCKET, Key: videoKey }));
+
+      const oldToken = await app.inject({
+        method: 'GET',
+        url: publicPath(verified.enrollment.publicId),
+        headers: { authorization: `Bearer ${verified.accessToken}` },
+      });
+      expect(oldToken.statusCode).toBe(401);
+
+      const renewed = await verify(phoneNumber);
+      expect(renewed.enrollment.publicId).toBe(verified.enrollment.publicId);
+      expect(renewed.enrollment.status).toBe(EnrollmentStatus.PENDING_REVIEW);
+      expect(renewed.accessToken).not.toBe(verified.accessToken);
+
+      const details = await app.inject({
+        method: 'GET',
+        url: publicPath(verified.enrollment.publicId),
+        headers: { authorization: `Bearer ${renewed.accessToken}` },
+      });
+      expect(z.object({ data: enrollmentResponseSchema }).parse(details.json()).data.hasVideo).toBe(
+        true,
+      );
+
+      const lockedStep = await putStep(renewed, 'occupation', { occupationCode: 'engineer' });
+      expect(lockedStep.statusCode).toBe(409);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(lockedStep.json()).error.code,
+      ).toBe('ENROLLMENT_LOCKED');
+
+      const secondVideo = await putVideo(renewed, MP4_HEADER);
+      expect(secondVideo.statusCode).toBe(409);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(secondVideo.json()).error.code,
+      ).toBe('ENROLLMENT_LOCKED');
+      expect(await listVideoKeys(verified.enrollment.publicId)).toEqual([videoKey]);
+    });
+  });
+
+  it('rejects a video before occupation is complete without storing an object', async () => {
+    await withPhone(async (phoneNumber) => {
+      const verified = await verify(phoneNumber);
+      await orm.em
+        .fork()
+        .nativeUpdate(
+          Enrollment,
+          { publicId: verified.enrollment.publicId },
+          { status: EnrollmentStatus.IN_PROGRESS, currentStep: EnrollmentStep.OCCUPATION },
+        );
+
+      const response = await putVideo(verified, MP4_HEADER);
+      expect(response.statusCode).toBe(409);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(response.json()).error.code,
+      ).toBe('ENROLLMENT_STEP_NOT_ALLOWED');
+      expect(await listVideoKeys(verified.enrollment.publicId)).toEqual([]);
+    });
+  });
+
+  it('returns VIDEO_TOO_LARGE and removes any partial upload', async () => {
+    await withPhone(async (phoneNumber) => {
+      const verified = await readyForVideo(phoneNumber);
+      const video = Buffer.alloc(20 * 1024 * 1024 + 1);
+      MP4_HEADER.copy(video);
+
+      const response = await putVideo(verified, video);
+      expect(response.statusCode).toBe(413);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(response.json()).error.code,
+      ).toBe('VIDEO_TOO_LARGE');
+      expect(await listVideoKeys(verified.enrollment.publicId)).toEqual([]);
+    });
+  }, 15_000);
+
+  it('rejects a mislabeled PNG as VIDEO_TYPE_NOT_ALLOWED without storing it', async () => {
+    await withPhone(async (phoneNumber) => {
+      const verified = await readyForVideo(phoneNumber);
+      const response = await putVideo(
+        verified,
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        { filename: 'video.mp4', contentType: 'video/mp4' },
+      );
+      expect(response.statusCode).toBe(415);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(response.json()).error.code,
+      ).toBe('VIDEO_TYPE_NOT_ALLOWED');
+      expect(await listVideoKeys(verified.enrollment.publicId)).toEqual([]);
+    });
+  });
+
+  it('returns VIDEO_REQUIRED when no multipart file is present', async () => {
+    await withPhone(async (phoneNumber) => {
+      const verified = await readyForVideo(phoneNumber);
+      const response = await app.inject({
+        method: 'PUT',
+        url: `${publicPath(verified.enrollment.publicId)}/video`,
+        headers: { authorization: `Bearer ${verified.accessToken}` },
+        payload: { video: 'missing multipart file' },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(response.json()).error.code,
+      ).toBe('VIDEO_REQUIRED');
+      expect(await listVideoKeys(verified.enrollment.publicId)).toEqual([]);
+    });
+  });
+
+  it('expires during upload, marks the enrollment expired, and removes the object', async () => {
+    await withPhone(async (phoneNumber) => {
+      const verified = await readyForVideo(phoneNumber);
+      await orm.em
+        .fork()
+        .nativeUpdate(
+          Enrollment,
+          { publicId: verified.enrollment.publicId },
+          { expiresAt: new Date(Date.now() + 1_000) },
+        );
+      const form = delayedMultipartVideo(MP4_HEADER);
+      const response = await app.inject({
+        method: 'PUT',
+        url: `${publicPath(verified.enrollment.publicId)}/video`,
+        headers: {
+          authorization: `Bearer ${verified.accessToken}`,
+          'content-type': form.contentType,
+        },
+        payload: form.payload,
+      });
+
+      expect(response.statusCode).toBe(410);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(response.json()).error.code,
+      ).toBe('ENROLLMENT_EXPIRED');
+      expect(
+        (await orm.em.fork().findOneOrFail(Enrollment, { publicId: verified.enrollment.publicId }))
+          .status,
+      ).toBe(EnrollmentStatus.EXPIRED);
+      expect(await listVideoKeys(verified.enrollment.publicId)).toEqual([]);
+    });
+  }, 10_000);
+
+  it('returns ENROLLMENT_CHANGED and deletes the uploaded object when flush loses a race', async () => {
+    await withPhone(async (phoneNumber) => {
+      const verified = await readyForVideo(phoneNumber);
+      const form = delayedMultipartVideo(MP4_HEADER);
+      const uploadResponse = app.inject({
+        method: 'PUT',
+        url: `${publicPath(verified.enrollment.publicId)}/video`,
+        headers: {
+          authorization: `Bearer ${verified.accessToken}`,
+          'content-type': form.contentType,
+        },
+        payload: form.payload,
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const concurrentEm = orm.em.fork();
+      const concurrent = await concurrentEm.findOneOrFail(Enrollment, {
+        publicId: verified.enrollment.publicId,
+      });
+      concurrent.firstName = 'Concurrent';
+      await concurrentEm.flush();
+
+      const response = await uploadResponse;
+      expect(response.statusCode).toBe(409);
+      expect(
+        z.object({ error: z.object({ code: z.string() }) }).parse(response.json()).error.code,
+      ).toBe('ENROLLMENT_CHANGED');
+      expect(await listVideoKeys(verified.enrollment.publicId)).toEqual([]);
+    });
+  }, 10_000);
+
+  it('rejects another enrollment public ID before storing its video', async () => {
+    await withPhone(async (firstPhone) => {
+      const first = await verify(firstPhone);
+      await withPhone(async (secondPhone) => {
+        const second = await readyForVideo(secondPhone);
+        const form = multipartVideo(MP4_HEADER);
+        const response = await app.inject({
+          method: 'PUT',
+          url: `${publicPath(second.enrollment.publicId)}/video`,
+          headers: {
+            authorization: `Bearer ${first.accessToken}`,
+            'content-type': form.contentType,
+          },
+          payload: form.payload,
+        });
+        expect(response.statusCode).toBe(404);
+        expect(
+          z.object({ error: z.object({ code: z.string() }) }).parse(response.json()).error.code,
+        ).toBe('ENROLLMENT_NOT_FOUND');
+        expect(await listVideoKeys(second.enrollment.publicId)).toEqual([]);
       });
     });
   });

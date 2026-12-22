@@ -32,12 +32,7 @@ export class EnrollmentStateMachineService {
     return true;
   }
 
-  executeStep(
-    enrollment: Enrollment,
-    step: EnrollmentStep,
-    now: Date,
-    apply: () => void,
-  ): void {
+  executeStep(enrollment: Enrollment, step: EnrollmentStep, now: Date, apply: () => void): void {
     this.assertCanExecuteStep(enrollment, step, now);
     apply();
     const nextState = this.resolveNextState(enrollment, step);
@@ -47,12 +42,10 @@ export class EnrollmentStateMachineService {
     enrollment.currentStep = nextState.currentStep;
   }
 
-  private assertCanExecuteStep(enrollment: Enrollment, step: EnrollmentStep, now: Date): void {
+  assertCanExecuteStep(enrollment: Enrollment, step: EnrollmentStep, now: Date): void {
     if (
       enrollment.status === EnrollmentStatus.EXPIRED ||
-      (EXPIRABLE_STATUSES.includes(
-        enrollment.status as (typeof EXPIRABLE_STATUSES)[number],
-      ) &&
+      (EXPIRABLE_STATUSES.includes(enrollment.status as (typeof EXPIRABLE_STATUSES)[number]) &&
         enrollment.expiresAt <= now)
     ) {
       throw new AppException(
@@ -76,11 +69,7 @@ export class EnrollmentStateMachineService {
 
     const stepIndex = ENROLLMENT_STEPS.indexOf(step);
     const currentStepIndex = ENROLLMENT_STEPS.indexOf(enrollment.currentStep);
-    if (
-      step === EnrollmentStep.COMPLETED ||
-      stepIndex > currentStepIndex ||
-      stepIndex === -1
-    ) {
+    if (step === EnrollmentStep.COMPLETED || stepIndex > currentStepIndex || stepIndex === -1) {
       throw new AppException(
         'ENROLLMENT_STEP_NOT_ALLOWED',
         HttpStatus.CONFLICT,

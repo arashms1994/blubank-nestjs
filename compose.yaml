@@ -17,5 +17,38 @@ services:
       timeout: 3s
       retries: 10
 
+  silo:
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID in the root .env}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY in the root .env}
+    ports:
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
+    volumes:
+      - silo-data:/data
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsS http://localhost:9000/minio/health/live >/dev/null || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  silo-init:
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z
+    depends_on:
+      silo:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID in the root .env}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY in the root .env}
+      S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in the root .env}
+    entrypoint: ['/bin/sh', '-ec']
+    command:
+      - >-
+        mcli alias set local http://silo:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}";
+        mcli mb --ignore-existing "local/$${S3_BUCKET}"
+
 volumes:
   postgres-data:
+  silo-data:

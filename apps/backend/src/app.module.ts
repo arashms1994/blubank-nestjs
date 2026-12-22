@@ -18,6 +18,7 @@ import { validateEnv } from './config/env.schema';
 import { getPinoOptions } from './config/logging';
 import { EnrollmentsModule } from './enrollments/enrollments.module';
 import { HealthController } from './health.controller';
+import { StorageModule } from './storage/storage.module.js';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { HealthController } from './health.controller';
       }),
     }),
     EnrollmentsModule,
+    StorageModule,
   ],
   controllers: [HealthController],
   providers: [

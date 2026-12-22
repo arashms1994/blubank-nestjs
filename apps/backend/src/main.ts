@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Http2ServerRequest } from 'node:http2';
 
+import multipart from '@fastify/multipart';
 import { RequestMethod, VersioningType } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -13,6 +14,7 @@ import { getRequestId } from './common/request-id';
 import type { Env } from './config/env.schema';
 import { validateEnv } from './config/env.schema';
 import { getPinoOptions } from './config/logging';
+import { VIDEO_FILE_SIZE_LIMIT } from './enrollments/services/video-file.js';
 
 async function bootstrap() {
   const configModule = await ConfigModule.forRoot({
@@ -41,6 +43,15 @@ async function bootstrap() {
   const logger = app.get(Logger);
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   const healthRoute = [{ path: 'health', method: RequestMethod.GET }];
+
+  await app.register(multipart as unknown as Parameters<typeof app.register>[0], {
+    limits: {
+      files: 1,
+      fields: 0,
+      fileSize: VIDEO_FILE_SIZE_LIMIT,
+    },
+    throwFileSizeLimit: true,
+  });
 
   app.enableShutdownHooks();
   app.useLogger(app.get(Logger));

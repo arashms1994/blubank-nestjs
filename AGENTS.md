@@ -29,6 +29,12 @@ Only the project owner adds rules to this section. Don't invent new ones.
 
 - Follow the Turborepo skill in `.agents/skills/turborepo/`. It reads the docs bundled with the installed `turbo` (`node_modules/turbo/docs/README.md`). If the skill conflicts with a prompt, the skill wins, and the conflict must be reported.
 
+### Design tooling permissions
+
+- For design workflows, allow Playwright MCP tools and the commands `node scripts/design-diff.mjs ...` and `node scripts/diff-all.mjs ...` without repeated approval when the harness supports command rules.
+- Do not edit files under `apps/backend/` during design-to-code work. Before any commit, check `git status --short -- apps/backend`.
+- These instructions are not enforced by the current tool's permission system; they document the intended scope only.
+
 ### Definition of done
 
 - `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass with zero errors and zero warnings, and running `pnpm build` a second time reports `FULL TURBO`.

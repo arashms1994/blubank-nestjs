@@ -1,7 +1,13 @@
 node_modules/
 .bin/
 .tmp/
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/implement-design/
+!.agents/skills/implement-design/SKILL.md
+!.agents/skills/design-reviewer/
+!.agents/skills/design-reviewer/SKILL.md
 .turbo/
 .next/
 dist/
@@ -11,6 +17,8 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+.design-diff/
+.playwright-mcp/
 .idea/
 .vscode/*
 !.vscode/settings.json

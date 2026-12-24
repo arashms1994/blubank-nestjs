@@ -35,6 +35,13 @@
         "REDIS_KEY_PREFIX"
       ]
     },
+    "storybook": {
+      "cache": false,
+      "persistent": true
+    },
+    "build-storybook": {
+      "outputs": ["storybook-static/**"]
+    },
     "start": {
       "dependsOn": ["build"],
       "cache": false,

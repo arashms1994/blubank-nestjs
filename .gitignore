@@ -11,6 +11,8 @@ node_modules/
 .turbo/
 .next/
 dist/
+out/
+storybook-static/
 coverage/
 .env*
 !.env.example

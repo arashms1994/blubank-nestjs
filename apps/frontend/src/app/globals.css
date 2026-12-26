@@ -240,16 +240,18 @@
   --tw-translate-y: 0;
   --tw-translate-z: 0;
   --app-column-width: 448px;
+  --video-preview-ratio: 4 / 5;
   --control-radius: 14px;
   --sheet-radius: 18px;
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
-  --scrim-color: rgb(0 0 0 / 60%);
+  --scrim-color: rgb(0 0 0 / 40%);
+  --welcome-bottom: #005274;
   --on-fill: #ffffff;
   --app-bar-title-size: 16px;
   --app-bar-action-size: 14px;
   --wheel-item-size: 48px;
   --sheet-max-height: 85dvh;
-  --dialog-gutter: 1rem;
+  --dialog-gutter: 1.25rem;
   --app-bar-side-width: 3rem;
   color-scheme: light;
   font-family: var(--font-vazirmatn);
@@ -427,16 +429,18 @@
   --tw-translate-y: 0;
   --tw-translate-z: 0;
   --app-column-width: 448px;
+  --video-preview-ratio: 4 / 5;
   --control-radius: 14px;
   --sheet-radius: 18px;
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --scrim-color: rgb(0 0 0 / 60%);
+  --welcome-bottom: #005274;
   --on-fill: #ffffff;
   --app-bar-title-size: 16px;
   --app-bar-action-size: 14px;
   --wheel-item-size: 48px;
   --sheet-max-height: 85dvh;
-  --dialog-gutter: 1rem;
+  --dialog-gutter: 1.25rem;
   --app-bar-side-width: 3rem;
   color-scheme: dark;
 }
@@ -466,13 +470,140 @@ body {
   padding-block-end: calc(var(--safe-area-bottom) + 1.25rem);
 }
 
+.video-preview {
+  aspect-ratio: var(--video-preview-ratio);
+}
+
+.upload-progress {
+  transition-property: width;
+  transition-duration: var(--default-transition-duration);
+  transition-timing-function: var(--default-transition-timing-function);
+}
+
 .app-header-grid {
   grid-template-columns: var(--app-bar-side-width) minmax(0, 1fr) var(--app-bar-side-width);
 }
 
+.welcome-screen {
+  background-color: var(--header-from);
+  background-image:
+    linear-gradient(180deg, transparent 84%, var(--welcome-bottom) 100%),
+    url('/images/welcome-hero-poster.jpg');
+  background-position: center;
+  background-size:
+    100% 100%,
+    cover;
+}
+
+.overview-timeline {
+  position: relative;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.overview-timeline::before {
+  position: absolute;
+  inset-block: 0.5rem 1.25rem;
+  inset-inline-start: 0.45rem;
+  width: 1px;
+  background: var(--border);
+  content: '';
+}
+
+.overview-timeline > li {
+  position: relative;
+  display: flex;
+  min-height: 1.25rem;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.overview-timeline-dot {
+  z-index: 1;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-block-start: 0.375rem;
+  flex: 0 0 auto;
+  border-radius: 9999px;
+  background: var(--color-brand-300);
+}
+
+.overview-timeline-dot-current {
+  width: 1rem;
+  height: 1rem;
+  margin-block-start: 0.125rem;
+  margin-inline-end: -0.25rem;
+  border: 0.25rem solid var(--background);
+  background: var(--primary);
+  box-shadow: 0 0 0 0.125rem var(--primary);
+}
+
+.jalali-wheel {
+  position: fixed;
+  z-index: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  width: min(100%, var(--app-column-width));
+  height: 12.5rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-inline: auto;
+  overflow: hidden;
+  padding-inline: 1rem;
+  color: var(--foreground);
+  mask-image: linear-gradient(to bottom, transparent, black 28%, black 72%, transparent);
+}
+
+.jalali-wheel-selection {
+  position: absolute;
+  z-index: 0;
+  top: 5rem;
+  right: 1rem;
+  left: 1rem;
+  height: 2.5rem;
+  border-radius: var(--control-radius);
+  background: var(--muted);
+}
+
+.jalali-wheel-column {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: repeat(5, 2.5rem);
+  align-content: start;
+  text-align: center;
+}
+
+.jalali-wheel-item {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--app-bar-text-lg);
+}
+
+.jalali-wheel-item-selected {
+  font-weight: 700;
+}
+
+.jalali-wheel-item-muted {
+  opacity: 0.24;
+}
+
+.field-leading-icon {
+  inset-block-start: 3rem;
+}
+
+.field-leading-icon-hidden-label {
+  inset-block-start: 1rem;
+}
+
 .dialog-panel {
-  inset-inline-start: 50%;
+  inset-inline-start: auto;
   inset-inline-end: auto;
+  left: 50%;
+  right: auto;
   width: calc(100% - var(--dialog-gutter) - var(--dialog-gutter));
 }
 

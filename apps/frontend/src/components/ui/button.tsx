@@ -5,11 +5,11 @@ import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 export const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:bg-disabled disabled:text-on-fill disabled:opacity-100',
   {
     variants: {
       variant: {
-        solid: 'bg-primary text-primary-foreground hover:bg-brand-fill-hover',
+        solid: 'bg-brand-fill text-on-fill hover:bg-brand-fill-hover',
         soft: 'bg-accent text-accent-foreground hover:bg-accent/80',
         outline: 'border border-border bg-background text-foreground hover:bg-muted',
         quiet: 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground',

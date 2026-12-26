@@ -1,6 +1,6 @@
 'use client';
 
-import { Eye, EyeOff } from 'lucide-react';
+import { CircleCheck, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { type InputHTMLAttributes,useId, useState } from 'react';
 
 import { cn } from '@/lib/utils';
@@ -12,6 +12,7 @@ export interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   hint?: string;
   error?: string;
   containerClassName?: string;
+  labelClassName?: string;
 }
 
 export function Field({
@@ -21,6 +22,7 @@ export function Field({
   id,
   className,
   containerClassName,
+  labelClassName,
   ...props
 }: FieldProps) {
   const generatedId = useId();
@@ -30,7 +32,7 @@ export function Field({
 
   return (
     <div className={cn('grid gap-2 text-right', containerClassName)}>
-      <label className="text-sm font-medium" htmlFor={inputId}>
+      <label className={cn('text-sm font-medium', labelClassName)} htmlFor={inputId}>
         {label}
       </label>
       <input
@@ -71,9 +73,7 @@ export function PasswordRules({ rules }: { rules: PasswordRule[] }) {
           className={rule.met ? 'text-credit' : 'text-muted-foreground'}
           aria-label={`${rule.label}: ${rule.met ? 'تکمیل شده' : 'تکمیل نشده'}`}
         >
-          <span aria-hidden="true" className="ms-2">
-            {rule.met ? '✓' : '○'}
-          </span>
+          <CircleCheck aria-hidden="true" className="ms-2 inline-block size-4 align-middle" />
           {rule.label}
         </li>
       ))}
@@ -83,10 +83,11 @@ export function PasswordRules({ rules }: { rules: PasswordRule[] }) {
 
 export interface PasswordFieldProps extends Omit<FieldProps, 'type'> {
   rules?: PasswordRule[];
+  defaultVisible?: boolean;
 }
 
-export function PasswordField({ rules = [], ...props }: PasswordFieldProps) {
-  const [visible, setVisible] = useState(false);
+export function PasswordField({ rules = [], defaultVisible = false, ...props }: PasswordFieldProps) {
+  const [visible, setVisible] = useState(defaultVisible);
   const generatedId = useId();
   const inputId = props.id ?? generatedId;
   const hintId = `${inputId}-hint`;
@@ -98,12 +99,13 @@ export function PasswordField({ rules = [], ...props }: PasswordFieldProps) {
     error,
     className,
     containerClassName,
+    labelClassName,
     ...inputProps
   } = props;
 
   return (
     <div className={cn('grid gap-3 text-right', containerClassName)}>
-      <label className="text-sm font-medium" htmlFor={inputId}>
+      <label className={cn('text-sm font-medium', labelClassName)} htmlFor={inputId}>
         {label}
       </label>
       <div className="relative">
@@ -112,7 +114,7 @@ export function PasswordField({ rules = [], ...props }: PasswordFieldProps) {
           id={inputId}
           type={visible ? 'text' : 'password'}
           className={cn(
-            'h-12 w-full rounded-control border border-input bg-background pe-12 ps-4 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
+            'h-14 w-full rounded-control border border-input bg-muted pe-12 ps-12 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
             error && 'border-destructive focus-visible:ring-destructive/20',
             className,
           )}
@@ -129,6 +131,7 @@ export function PasswordField({ rules = [], ...props }: PasswordFieldProps) {
         >
           {visible ? <EyeOff aria-hidden="true" className="size-4" /> : <Eye aria-hidden="true" className="size-4" />}
         </Button>
+        <KeyRound aria-hidden="true" className="pointer-events-none absolute inset-y-0 start-4 my-auto size-4 text-primary" />
       </div>
       {error ? (
         <p id={errorId} className="text-xs text-destructive" role="alert">

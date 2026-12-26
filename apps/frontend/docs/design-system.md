@@ -5,7 +5,7 @@ The source values for the light and dark themes are in `design/tokens/tokens.com
 ## Foundations
 
 - Vazirmatn is loaded from `public/fonts/Vazirmatn-Variable.woff2` with `font-display: swap`.
-- Persian digits use the `ss01` OpenType feature. Apply `latin-digits` to usernames, referral codes, and passwords.
+- Persian digits use the `ss01` OpenType feature. Apply `latin-digits` to usernames, referral codes, and the username on the status screen. Password-field Latin digits remain a student exercise.
 - The default spacing step is 4px. The base radius is 10px; controls use `--control-radius` (14px) and sheets/dialogs use `--sheet-radius` (18px).
 - The enrollment column token is 448px. Bottom actions use `--safe-area-bottom` to account for the device safe area.
 - Color values come from the computed token snapshot. Components use semantic classes such as `bg-primary`, `text-muted-foreground`, `border-border`, and `bg-scrim`.

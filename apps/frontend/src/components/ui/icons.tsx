@@ -1,9 +1,9 @@
 import {
   ArrowLeft,
-  ArrowRight,
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronRight,
   CircleHelp,
   CreditCard,
   LockKeyhole,
@@ -28,7 +28,7 @@ export type IconName =
   | 'national-id';
 
 const iconMap: Record<Exclude<IconName, 'national-id'>, LucideIcon> = {
-  back: ArrowRight,
+  back: ChevronRight,
   next: ArrowLeft,
   calendar: CalendarDays,
   check: Check,

@@ -120,6 +120,7 @@ function OverlaySamples() {
       <SupportSheet
         open={supportOpen}
         supportLineName="پشتیبانی مشتریان"
+        tagline="همیشه به وقت همه جا"
         onOpenChange={setSupportOpen}
       />
     </div>

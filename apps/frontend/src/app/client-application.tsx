@@ -1,24 +1,20 @@
 'use client';
 
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Direction } from 'radix-ui';
+import { useState } from 'react';
 
+import { EnrollmentApplication } from '@/features/enrollment/enrollment-application';
 import { ThemeProvider } from '@/features/theme/theme-provider';
 
-import { brand } from './public-config';
-
 export default function ClientApplication() {
+  const [queryClient] = useState(() => new QueryClient());
   return (
     <Direction.Provider dir="rtl">
       <ThemeProvider>
-        <main className="flex min-h-dvh items-center justify-center px-6 text-center">
-          <div className="max-w-sm space-y-3">
-            <p className="text-sm text-muted-foreground">{brand.tagline}</p>
-            <h1 className="text-2xl font-semibold">{brand.appName}</h1>
-            <p className="text-sm text-muted-foreground">
-              اجزای رابط ابتدا در Storybook آماده می‌شوند.
-            </p>
-          </div>
-        </main>
+        <QueryClientProvider client={queryClient}>
+          <EnrollmentApplication />
+        </QueryClientProvider>
       </ThemeProvider>
     </Direction.Provider>
   );

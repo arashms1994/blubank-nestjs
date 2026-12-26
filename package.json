@@ -19,11 +19,13 @@
     "dev:frontend": "turbo run dev --filter=frontend",
     "dev:admin": "turbo run dev --filter=admin",
     "dev:backend": "turbo run dev --filter=backend",
+    "design:score": "node scripts/diff-all.mjs",
     "prepare": "husky"
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
+    "@playwright/test": "1.66.1",
     "eslint": "10.14.0",
     "husky": "9.1.7",
     "lint-staged": "17.6.0",

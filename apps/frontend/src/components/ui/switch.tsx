@@ -7,9 +7,10 @@ import { cn } from '@/lib/utils';
 
 export interface SwitchProps extends ComponentPropsWithoutRef<typeof SwitchPrimitive.Root> {
   label?: string;
+  thumbClassName?: string;
 }
 
-export function Switch({ label, className, ...props }: SwitchProps) {
+export function Switch({ label, className, thumbClassName, ...props }: SwitchProps) {
   return (
     <label className="inline-flex items-center gap-3 text-sm">
       {label ? <span>{label}</span> : null}
@@ -20,7 +21,12 @@ export function Switch({ label, className, ...props }: SwitchProps) {
         )}
         {...props}
       >
-        <SwitchPrimitive.Thumb className="pointer-events-none block size-5 rounded-full bg-background shadow transition-transform data-[state=checked]:translate-x-5" />
+        <SwitchPrimitive.Thumb
+          className={cn(
+            'pointer-events-none block rounded-full bg-background shadow transition-transform',
+            thumbClassName ?? 'size-5 data-[state=checked]:translate-x-5',
+          )}
+        />
       </SwitchPrimitive.Root>
     </label>
   );

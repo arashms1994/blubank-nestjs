@@ -14,6 +14,8 @@ dist/
 out/
 storybook-static/
 coverage/
+apps/frontend/test-results/
+apps/frontend/playwright-report/
 .env*
 !.env.example
 *.tsbuildinfo

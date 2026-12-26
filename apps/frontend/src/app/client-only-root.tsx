@@ -8,5 +8,9 @@ const ClientApplication = dynamic(() => import('./client-application'), {
 });
 
 export function ClientOnlyRoot() {
-  return <ClientApplication />;
+  return (
+    <div className="app-shell">
+      <ClientApplication />
+    </div>
+  );
 }

@@ -15,7 +15,7 @@ export function SupportSheet({ open, onOpenChange, supportLineName, tagline }: S
   return (
     <ActionSheet
       childrenClassName="mt-0"
-      contentClassName="bottom-2 inset-x-2 mx-0 w-auto max-w-none overflow-visible rounded-none bg-transparent px-0 pt-0"
+      contentClassName="mobile-support-sheet bottom-2 overflow-visible rounded-none bg-transparent px-0 pt-0"
       description={<span className="block text-center text-brand-fill">{tagline}</span>}
       open={open}
       safeAreaBottom={false}

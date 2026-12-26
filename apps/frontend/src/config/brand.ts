@@ -16,8 +16,8 @@ export interface BrandConfig {
 
 export function createBrandConfig(environment: BrandEnvironment): BrandConfig {
   return {
-    appName: environment.appName?.trim() || 'نئوبانک نمونه',
-    shortName: environment.shortName?.trim() || 'نئو',
+    appName: environment.appName?.trim() || 'بلو بانک',
+    shortName: environment.shortName?.trim() || 'بلو',
     cardProductName: environment.cardProductName?.trim() || 'کارت بانکی',
     supportLineName: environment.supportLineName?.trim() || 'پشتیبانی مشتریان',
     tagline: environment.tagline?.trim() || 'همیشه به وقت همه جا',

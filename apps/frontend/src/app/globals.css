@@ -239,7 +239,8 @@
   --tw-translate-x: 0;
   --tw-translate-y: 0;
   --tw-translate-z: 0;
-  --app-column-width: 448px;
+  --app-column-width: 390px;
+  --app-frame-width: 390px;
   --video-preview-ratio: 4 / 5;
   --control-radius: 14px;
   --sheet-radius: 18px;
@@ -428,7 +429,8 @@
   --tw-translate-x: 0;
   --tw-translate-y: 0;
   --tw-translate-z: 0;
-  --app-column-width: 448px;
+  --app-column-width: 390px;
+  --app-frame-width: 390px;
   --video-preview-ratio: 4 / 5;
   --control-radius: 14px;
   --sheet-radius: 18px;
@@ -456,6 +458,26 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-vazirmatn);
+}
+
+.app-shell {
+  width: min(100%, var(--app-frame-width));
+  min-height: 100dvh;
+  margin-inline: auto;
+  overflow-x: hidden;
+  background: var(--background);
+}
+
+.mobile-sheet-panel {
+  width: 100%;
+  max-width: var(--app-frame-width);
+  margin-inline: auto;
+}
+
+.mobile-support-sheet {
+  width: min(calc(100vw - 1rem), calc(var(--app-frame-width) - 1rem));
+  max-width: none;
+  margin-inline: auto;
 }
 
 .latin-digits {

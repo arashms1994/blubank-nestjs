@@ -45,7 +45,7 @@ export function ActionSheet({
           <Drawer.Overlay className="fixed inset-0 z-40 bg-scrim backdrop-blur-xs" />
         <Drawer.Content
           className={cn(
-            'sheet-max-height fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-md overflow-y-auto rounded-t-sheet bg-background px-5 pt-5 text-foreground outline-none',
+            'sheet-max-height mobile-sheet-panel fixed inset-x-0 bottom-0 z-50 overflow-y-auto rounded-t-sheet bg-background px-5 pt-5 text-foreground outline-none',
             safeAreaBottom && 'safe-area-bottom',
             contentClassName,
           )}
